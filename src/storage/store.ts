@@ -307,6 +307,10 @@ const backUp = (
   }
 };
 
+/** True when the notes file is there but no notes can be read from it: what the views call unreadable. */
+const cannotBeRead = (read: FileRead): boolean =>
+  read.state === "unreadable" || (read.state === "ok" && !Array.isArray(read.value));
+
 const keepAside = (filePath: string, now: Date): void => {
   const { dir, name, ext } = path.parse(filePath);
   let target = path.join(dir, `${name}.unreadable-${timeStamp(now)}${ext}`);
@@ -399,7 +403,17 @@ export interface BackupInfo {
   /** When the copy was taken. */
   takenAt: Date;
   noteCount: number;
+  /** What the copy was taken for: "pre-upgrade", or the label a caller gave it. Left out for the daily copy. */
+  label?: string;
 }
+
+const labelOf = (name: string): string | undefined => {
+  if (name === PRE_UPGRADE) {
+    return PRE_UPGRADE;
+  }
+  const stamp = name.match(LABELLED);
+  return stamp ? name.slice(stamp[0].length).replace(/^-/, "") || undefined : undefined;
+};
 
 /** Backups that hold a usable notes file, newest first. */
 export const listBackups = (paths: StorePaths): BackupInfo[] => {
@@ -416,9 +430,28 @@ export const listBackups = (paths: StorePaths): BackupInfo[] => {
     if (read.state !== "ok" || !Array.isArray(read.value)) {
       continue;
     }
-    backups.push({ name, takenAt: fs.statSync(notesPath).mtime, noteCount: normalizeNotes(read.value).length });
+    const label = labelOf(name);
+    backups.push({
+      name,
+      takenAt: fs.statSync(notesPath).mtime,
+      noteCount: normalizeNotes(read.value).length,
+      ...(label === undefined ? {} : { label }),
+    });
   }
   return backups.sort((a, b) => b.takenAt.getTime() - a.takenAt.getTime());
+};
+
+// The sync remembers which version of a note its Markdown file last agreed with, and takes a
+// note that differs from that for an edit made in Raycast, to be written to the file. That
+// holds only while the notes come from the ones it was remembered about. When those are gone
+// unread and others take their place, a file may be the only copy of what was written last:
+// with nothing remembered, a file that differs from its note is treated as changed, so a
+// sync takes the file's text and keeps the note's in the Trash instead of overwriting the file.
+const forgetSyncRecords = (paths: StorePaths): void => {
+  const stored = readJson(paths.sync);
+  if (stored.state !== "missing") {
+    writeFileAtomic(paths.sync, toJson({ ...syncFrom(stored), records: {} }));
+  }
 };
 
 /**
@@ -436,11 +469,15 @@ export const restoreBackup = (paths: StorePaths, name: string, now = new Date())
 
     const notesFile = readJson(paths.notes);
     const tagsFile = readJson(paths.tags);
-    if (notesFile.state === "unreadable") {
-      keepAside(paths.notes, now);
+    if (notesFile.state !== "ok" || !Array.isArray(notesFile.value)) {
+      // The notes that were there cannot be read, so the backup below holds no copy of them
+      forgetSyncRecords(paths);
     }
     writeBackup(paths, `${timeStamp(now)}-before-restore`, rawText(notesFile), rawText(tagsFile));
 
+    if (cannotBeRead(notesFile)) {
+      keepAside(paths.notes, now);
+    }
     writeFileAtomic(paths.notes, notesBackup.text);
     if (tagsBackup.state === "ok" && Array.isArray(tagsBackup.value)) {
       if (tagsFile.state === "unreadable") {
@@ -454,7 +491,8 @@ export const restoreBackup = (paths: StorePaths, name: string, now = new Date())
 /** Sets an unreadable notes file aside (it is renamed, not deleted) and starts with no notes. */
 export const startOver = (paths: StorePaths, now = new Date()): void => {
   withLock(paths.lock, () => {
-    if (readJson(paths.notes).state === "unreadable") {
+    if (cannotBeRead(readJson(paths.notes))) {
+      forgetSyncRecords(paths);
       keepAside(paths.notes, now);
       writeFileAtomic(paths.notes, toJson([]));
     }

@@ -7,6 +7,7 @@ import {
   listBackups,
   normalizeNotes,
   readStore,
+  readSyncState,
   restoreBackup,
   startOver,
   storePaths,
@@ -347,6 +348,104 @@ describe("backups", () => {
       kept.map((n) => n.id),
       ["a", "b"],
     );
+  });
+
+  test("a backup says what it was taken for", () => {
+    const paths = newStore(legacyJson);
+    transact(paths, (draft) => void draft.notes.push(note("a")), { now: day(7) });
+    transact(paths, (draft) => void (draft.notes.length = 0), { now: day(8), backupLabel: "before-delete-all" });
+    restoreBackup(paths, "2026-12-07", day(9, 8));
+
+    assert.deepEqual(Object.fromEntries(listBackups(paths).map((backup) => [backup.name, backup.label])), {
+      "pre-upgrade": "pre-upgrade",
+      "2026-12-07": undefined,
+      "2026-12-08": undefined,
+      "2026-12-08T09-00-00-before-delete-all": "before-delete-all",
+      "2026-12-09T08-00-00-before-restore": "before-restore",
+    });
+    assert.equal(
+      listBackups(paths).some((backup) => "label" in backup && backup.label === undefined),
+      false,
+      "a daily backup has no label at all",
+    );
+  });
+
+  describe("what the sync remembers about the files", () => {
+    const record = { file: "a.md", fileHash: "f", fileSem: "s", noteHash: "n" };
+    const removal = { file: "old.md", fileHash: "o" };
+    // Two notes, a daily backup of the first, and a sync that has seen the folder
+    const synced = () => {
+      const paths = newStore(JSON.stringify([note("a")]));
+      transact(
+        paths,
+        (draft) => {
+          draft.notes.push(note("b"));
+          draft.sync = { version: 1, folder: "/notes", records: { a: record, b: record }, removals: [removal] };
+        },
+        { now: day(7) },
+      );
+      return paths;
+    };
+
+    test("it is forgotten when a backup takes the place of notes that cannot be read", () => {
+      for (const damaged of ["{damaged", "", "{}", "null"]) {
+        const paths = synced();
+        fs.writeFileSync(paths.notes, damaged);
+        assert.equal(readStore(paths).status, "unreadable", damaged);
+
+        restoreBackup(paths, "2026-12-07", day(9, 8));
+
+        assert.equal(readStore(paths).status, "ok", damaged);
+        // Which files are still to go to the Trash is kept: that was decided before
+        assert.deepEqual(readSyncState(paths), { version: 1, folder: "/notes", records: {}, removals: [removal] });
+        assert.equal(
+          fs.readFileSync(path.join(paths.dir, "quick-notes.unreadable-2026-12-09T08-00-00.json"), "utf8"),
+          damaged,
+          "the file that could not be read is kept",
+        );
+      }
+    });
+
+    test("...or of a notes file that is gone", () => {
+      const paths = synced();
+      fs.rmSync(paths.notes);
+      restoreBackup(paths, "2026-12-07", day(9, 8));
+      assert.deepEqual(readSyncState(paths).records, {});
+      assert.equal(readStore(paths).notes.length, 1);
+    });
+
+    test("it is kept when the notes that are replaced could be read: they are in a backup", () => {
+      const paths = synced();
+      restoreBackup(paths, "2026-12-07", day(9, 8));
+      assert.deepEqual(readSyncState(paths).records, { a: record, b: record });
+      assert.equal(listBackups(paths)[0].label, "before-restore");
+      assert.equal(listBackups(paths)[0].noteCount, 2);
+    });
+
+    test("it is forgotten when starting over, and nothing is written where nothing was remembered", () => {
+      const paths = synced();
+      fs.writeFileSync(paths.notes, "{damaged");
+      startOver(paths, day(9, 8));
+      assert.deepEqual(readSyncState(paths), { version: 1, folder: "/notes", records: {}, removals: [removal] });
+
+      const fresh = newStore("{damaged");
+      startOver(fresh, day(9, 8));
+      assert.equal(fs.existsSync(fresh.sync), false);
+    });
+  });
+
+  test("starting over works for a file that holds something other than a list of notes", () => {
+    for (const content of ["{}", "null", '"text"', "7"]) {
+      const paths = newStore(content);
+      assert.equal(readStore(paths).status, "unreadable", content);
+      startOver(paths, new Date(2026, 11, 9, 8, 0, 0));
+      assert.equal(readStore(paths).status, "ok", content);
+      assert.deepEqual(readStore(paths).notes, []);
+      assert.equal(
+        fs.readFileSync(path.join(paths.dir, "quick-notes.unreadable-2026-12-09T08-00-00.json"), "utf8"),
+        content,
+      );
+    }
   });
 
   test("starting over sets the unreadable file aside", () => {

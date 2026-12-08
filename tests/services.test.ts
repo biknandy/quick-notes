@@ -14,14 +14,17 @@ import {
   copyNote,
   deleteAllNotes,
   deleteNote,
+  duplicateNote,
   openNoteExternally,
   submitNoteForm,
   summarizeNote,
   toggleNoteTag,
+  togglePinNote,
 } from "../src/services/notes";
-import { backups, restoreFromBackup, startWithNoNotes } from "../src/services/recovery";
+import { backupKind, backups, restoreFromBackup, restoreOverNotes, startWithNoNotes } from "../src/services/recovery";
 import { catchUp, change, getStore, refreshStore, settle, subscribe } from "../src/services/store";
-import { runSync } from "../src/services/sync";
+import { suggestTags, suggestTitle, toggleSuggestedTag } from "../src/services/suggestions";
+import { runSync, syncFromList } from "../src/services/sync";
 import { deleteAllTags, deleteTag, submitTagForm } from "../src/services/tags";
 import { exportNotes, importNotes } from "../src/services/transfer";
 import { FOLDER_AWAY } from "../src/storage/session";
@@ -41,6 +44,7 @@ import {
   subtitles,
   toasts,
   trashed,
+  whileAsked,
 } from "./mocks/raycast-api";
 import { tempDir } from "./helpers/temp";
 
@@ -335,7 +339,13 @@ describe("deleting notes", () => {
 
     assert.deepEqual(
       alerts.map((alert) => [alert.title, alert.message, alert.primaryAction?.title]),
-      [["Delete all notes?", "This will delete all 3 notes and cannot be undone.", "Delete All"]],
+      [
+        [
+          "Delete all notes?",
+          "This will delete all 3 notes. A backup is saved first; use Restore Backup to bring them back.",
+          "Delete All",
+        ],
+      ],
     );
     assert.deepEqual(titles(), []);
     assert.deepEqual(files(), []);
@@ -407,6 +417,237 @@ describe("small note actions", () => {
     seed([note("Alpha", { summary: "short" })]);
     await clearNoteSummary(stored("Alpha"));
     assert.equal("summary" in stored("Alpha"), false);
+  });
+});
+
+describe("pinning and copying", () => {
+  test("a pin is set and taken off without a word, and the file is left alone", async () => {
+    seed([note("Alpha"), note("Beta")]);
+    await catchUp();
+    const fileTime = fs.statSync(path.join(folder, "Alpha.md")).mtimeMs;
+
+    await togglePinNote(stored("Alpha"));
+    await settle();
+    assert.equal(stored("Alpha").pinned, true);
+    assert.equal(stored("Alpha").updatedAt, note("Alpha").updatedAt, "pinning is not an edit of the note");
+    assert.equal("pinned" in stored("Beta"), false);
+
+    await togglePinNote(stored("Alpha"));
+    await settle();
+    assert.deepEqual(notes(), [note("Alpha"), note("Beta")], "without the pin the note is stored as it was");
+    assert.equal(fs.statSync(path.join(folder, "Alpha.md")).mtimeMs, fileTime, "a pin is not in the file");
+    assert.deepEqual(trashed, []);
+    assert.deepEqual(shown(), []);
+  });
+
+  test("a copy is made under a title of its own, and gets its file", async () => {
+    seed([note("Alpha", { tags: ["work"], icon: "Star", pinned: true })], [{ name: "work", color: "red" }]);
+
+    await duplicateNote(stored("Alpha"));
+    await settle();
+
+    assert.deepEqual(titles(), ["Alpha", "Alpha (1)"]);
+    const copy = stored("Alpha (1)");
+    assert.notEqual(copy.id, stored("Alpha").id);
+    assert.deepEqual([copy.body, copy.tags, copy.icon, copy.pinned], ["Body of Alpha", ["work"], "Star", undefined]);
+    assert.deepEqual(files(), ["Alpha-(1).md", "Alpha.md"]);
+    assert.equal(file("Alpha-(1).md"), serializeNoteToMarkdown(copy));
+    assert.deepEqual(shown(), [["success", "Note Duplicated", "Alpha (1)"]]);
+
+    resetRaycast();
+    await duplicateNote(stored("Alpha"));
+    assert.deepEqual(titles(), ["Alpha", "Alpha (1)", "Alpha (2)"]);
+  });
+
+  test("when the folder is away the copy is made and the toast says so", async () => {
+    seed([note("Alpha")]);
+    fs.rmSync(folder, { recursive: true });
+    await duplicateNote(stored("Alpha"));
+    assert.deepEqual(titles(), ["Alpha", "Alpha (1)"]);
+    assert.deepEqual(shown(), [["success", "Note Duplicated", FOLDER_AWAY]]);
+  });
+
+  test("a note that was deleted meanwhile is neither copied nor pinned", async () => {
+    seed([note("Alpha")]);
+    await duplicateNote(note("Gone"));
+    await togglePinNote(note("Gone"));
+    assert.deepEqual(notes(), [note("Alpha")]);
+    assert.deepEqual(shown(), [["failure", "Note Not Found", "It was deleted meanwhile"]]);
+  });
+
+  test("notes that cannot be read are not written over, and the user is told", async () => {
+    seed([note("Alpha")]);
+    fs.writeFileSync(dataPaths().notes, "{ not json");
+    await togglePinNote(note("Alpha"));
+    await duplicateNote(note("Alpha"));
+    assert.equal(notesFile(), "{ not json");
+    assert.deepEqual(
+      toasts.map((toast) => [toast.style, toast.title]),
+      [
+        ["failure", "Note Not Pinned"],
+        ["failure", "Note Not Duplicated"],
+      ],
+    );
+  });
+});
+
+describe("AI suggestions for a note", () => {
+  const visible = () =>
+    toasts.filter((toast) => !toast.hidden).map((toast) => [toast.style, toast.title, toast.message]);
+  const answer = (...chunks: string[]) => {
+    ai.chunks.length = 0;
+    ai.chunks.push(...chunks);
+  };
+
+  test("tags are asked for with the tags that exist, and the ones the note lacks come back", async () => {
+    seed(
+      [note("Alpha", { tags: ["home"] })],
+      [
+        { name: "Work", color: "red" },
+        { name: "home", color: "blue" },
+      ],
+    );
+    answer("- work\n- home\n", "- planning\n");
+
+    assert.deepEqual(await suggestTags("id-Alpha"), ["Work", "planning"]);
+
+    assert.match(ai.prompts[0], /These tags exist already\..*: Work, home\./);
+    assert.match(ai.prompts[0], /leave them out: home\./);
+    assert.match(ai.prompts[0], /\nTitle: Alpha\n\nBody of Alpha$/);
+    assert.deepEqual(notes(), [note("Alpha", { tags: ["home"] })], "asking applies nothing");
+    assert.deepEqual(shown(), []);
+  });
+
+  test("a note with no text, or one that is gone, is not asked about", async () => {
+    seed([note("Empty", { body: " \n" })]);
+    await assert.rejects(suggestTags("id-Empty"), /Write something in the note first/);
+    await assert.rejects(suggestTags("id-Gone"), /deleted meanwhile/);
+    assert.deepEqual(ai.prompts, []);
+  });
+
+  test("when the AI fails, whoever asked hears about it", async () => {
+    seed([note("Alpha")]);
+    ai.fails = true;
+    await assert.rejects(suggestTags("id-Alpha"), /The AI is not available/);
+  });
+
+  test("a suggested tag is put on the note, joins the tag list if it is new, and can be taken off again", async () => {
+    seed([note("Alpha")], [{ name: "work", color: "red" }]);
+
+    await toggleSuggestedTag(stored("Alpha"), "planning");
+    await toggleSuggestedTag(stored("Alpha"), "work");
+
+    assert.deepEqual(stored("Alpha").tags, ["planning", "work"]);
+    const tagList = readStore(dataPaths()).tags;
+    assert.deepEqual(
+      tagList.map((tag) => tag.name),
+      ["work", "planning"],
+    );
+    assert.equal(tagList[0].color, "red");
+    assert.ok(colors.some((color) => color.name === tagList[1].color));
+    assert.equal(file("Alpha.md"), serializeNoteToMarkdown(stored("Alpha")));
+
+    await toggleSuggestedTag(stored("Alpha"), "planning");
+    assert.deepEqual(stored("Alpha").tags, ["work"]);
+    assert.equal(readStore(dataPaths()).tags.length, 2, "the tag stays in the tag list");
+    assert.equal(stored("Alpha").updatedAt, note("Alpha").updatedAt, "tagging is not an edit of the note");
+    assert.deepEqual(shown(), []);
+  });
+
+  test("a title is proposed, and the note is renamed only when the user agrees", async () => {
+    seed([note("Untitled", { body: "Milk and eggs" })]);
+    await catchUp();
+    answer('"Weekend ', 'groceries"\n');
+
+    await suggestTitle(stored("Untitled"));
+
+    assert.deepEqual(
+      alerts.map((alert) => [alert.title, alert.message, alert.primaryAction?.title]),
+      [["Rename this note?", '"Untitled" would become "Weekend groceries".', "Rename"]],
+    );
+    assert.match(ai.prompts[0], /\nCurrent title: Untitled\n\nMilk and eggs$/);
+    assert.deepEqual(notes(), [note("Untitled", { body: "Milk and eggs" })], "not confirmed, so nothing happened");
+    assert.deepEqual(visible(), []);
+
+    alertAnswers.push(true);
+    await suggestTitle(stored("Untitled"));
+    await settle();
+
+    assert.deepEqual(titles(), ["Weekend groceries"]);
+    const renamed = stored("Weekend groceries");
+    assert.equal(renamed.id, "id-Untitled");
+    assert.equal(renamed.body, "Milk and eggs");
+    assert.notEqual(renamed.updatedAt, note("Untitled").updatedAt);
+    assert.deepEqual(files(), ["Weekend-groceries.md"]);
+    assert.equal(file("Weekend-groceries.md"), serializeNoteToMarkdown(renamed));
+    assert.deepEqual(trashed, [path.join(folder, "Untitled.md")]);
+    assert.deepEqual(visible(), [["success", "Note Renamed", "Weekend groceries"]]);
+  });
+
+  test("there is no question when there is nothing to propose", async () => {
+    seed([note("Empty", { body: "" }), note("Alpha"), note("Beta")]);
+
+    await suggestTitle(stored("Empty"));
+    answer("Alpha");
+    await suggestTitle(stored("Alpha"));
+    answer("\n");
+    await suggestTitle(stored("Alpha"));
+    answer("Beta");
+    await suggestTitle(stored("Alpha"));
+    ai.fails = true;
+    await suggestTitle(stored("Alpha"));
+
+    assert.deepEqual(alerts, []);
+    assert.deepEqual(shown(), [
+      ["failure", "Nothing to Go By", "Write something in the note first"],
+      ["failure", "No New Title Suggested", "The AI would keep the title as it is"],
+      ["failure", "No New Title Suggested", undefined],
+      ["failure", "Title Already Used", 'Another note is called "Beta"'],
+      ["failure", "Failed to Suggest a Title", "Please try again"],
+    ]);
+    assert.equal(ai.prompts.length, 4, "a note with no text is not asked about");
+    assert.deepEqual(notes(), [note("Empty", { body: "" }), note("Alpha"), note("Beta")]);
+  });
+
+  test("what happened to the notes while the question was open is respected", async () => {
+    seed([note("Alpha"), note("Beta")]);
+    answer("Gamma");
+    alertAnswers.push(true, true);
+
+    // Another note takes the title
+    whileAsked.run = () =>
+      transact(dataPaths(), (draft) => {
+        draft.notes[1].title = "Gamma";
+      });
+    await suggestTitle(stored("Alpha"));
+    assert.deepEqual(titles(), ["Alpha", "Gamma"]);
+
+    // The note is deleted
+    answer("Delta");
+    whileAsked.run = () =>
+      transact(dataPaths(), (draft) => {
+        draft.notes.shift();
+      });
+    await suggestTitle(note("Alpha"));
+    assert.deepEqual(titles(), ["Gamma"]);
+
+    assert.deepEqual(visible(), [
+      ["failure", "Title Already Used", 'Another note is called "Gamma"'],
+      ["failure", "Note Not Found", "It was deleted meanwhile"],
+    ]);
+  });
+
+  test("notes that cannot be read are not renamed", async () => {
+    seed([note("Alpha")]);
+    answer("Gamma");
+    alertAnswers.push(true);
+    whileAsked.run = () => fs.writeFileSync(dataPaths().notes, "{ not json");
+    await suggestTitle(note("Alpha"));
+    assert.equal(notesFile(), "{ not json");
+    assert.deepEqual(
+      toasts.filter((toast) => !toast.hidden).map((toast) => [toast.style, toast.title]),
+      [["failure", "Note Not Renamed"]],
+    );
   });
 });
 
@@ -698,6 +939,186 @@ describe("the Sync with Folder command", () => {
     assert.equal(notesFile(), "{ not json");
     assert.equal(file("From disk.md"), "written outside\n");
     assert.deepEqual(subtitles, ["Sync failed"]);
+  });
+});
+
+describe("Sync Now in View Notes", () => {
+  test("it syncs and says what it did, and leaves the Sync with Folder command alone", async () => {
+    seed([note("Alpha")]);
+    fs.writeFileSync(path.join(folder, "From-disk.md"), "---\ntitle: From disk\n---\n\nwritten outside\n");
+
+    await syncFromList();
+
+    assert.deepEqual(titles().sort(), ["Alpha", "From disk"]);
+    assert.deepEqual(shown(), [["success", "Notes Synced", "1 note imported, 1 file written"]]);
+    assert.deepEqual(subtitles, [], "the subtitle belongs to the command that syncs on its own");
+    assert.deepEqual(
+      getStore()
+        .notes.map((item) => item.title)
+        .sort(),
+      ["Alpha", "From disk"],
+      "the list that asked for the sync shows what came in",
+    );
+
+    resetRaycast();
+    await syncFromList();
+    assert.deepEqual(shown(), [["success", "Notes Synced", "Everything is up to date"]]);
+  });
+
+  test("without an Auto Save Location it says so", async () => {
+    useFolder(false);
+    await syncFromList();
+    assert.deepEqual(shown(), [["failure", "No Auto Save Location Set", "Set a folder in the extension preferences"]]);
+    assert.equal(toasts[0].primaryAction?.title, "Open Extension Preferences");
+    assert.deepEqual(subtitles, []);
+  });
+
+  test("a folder that is gone is named", async () => {
+    seed([note("Alpha")]);
+    fs.rmSync(folder, { recursive: true });
+    await syncFromList();
+    assert.deepEqual(shown(), [["failure", `Invalid Folder: ${folder}`, undefined]]);
+    assert.deepEqual(subtitles, []);
+  });
+
+  test("notes that cannot be read stop the sync before it touches anything", async () => {
+    seed([note("Alpha")]);
+    fs.writeFileSync(dataPaths().notes, "{ not json");
+    fs.writeFileSync(path.join(folder, "From disk.md"), "written outside\n");
+
+    await syncFromList();
+
+    assert.deepEqual([toasts[0].style, toasts[0].title], ["failure", "Error Syncing Notes"]);
+    assert.equal(notesFile(), "{ not json");
+    assert.equal(file("From disk.md"), "written outside\n");
+  });
+});
+
+describe("Restore Backup in View Notes", () => {
+  // Today's backup holds Alpha as it was first. Since then Alpha was edited and Beta was added.
+  const editedSinceTheBackup = async () => {
+    seed([note("Alpha")]);
+    await catchUp();
+    await change((draft) => {
+      draft.notes[0].body = "Edited since the backup";
+      draft.notes.push(note("Beta"));
+    }).folder;
+    await settle();
+    assert.match(file("Alpha.md"), /Edited since the backup/);
+  };
+
+  test("it asks first, and does nothing unless that is confirmed", async () => {
+    await editedSinceTheBackup();
+    const [backup] = backups();
+
+    assert.equal(await restoreOverNotes(backup), false);
+
+    assert.deepEqual(
+      alerts.map((alert) => [alert.title, alert.message, alert.primaryAction?.title]),
+      [
+        [
+          "Restore this backup?",
+          "Your notes and tags are replaced with what this backup holds: 1 note. " +
+            "What you have now is backed up first, so you can go back.",
+          "Restore",
+        ],
+      ],
+    );
+    assert.deepEqual(titles(), ["Alpha", "Beta"]);
+    assert.equal(backups().length, 1);
+    assert.deepEqual(shown(), []);
+  });
+
+  test("a confirmed restore puts the notes back, keeps what they replace, and the files follow", async () => {
+    await editedSinceTheBackup();
+    const [backup] = backups();
+    assert.equal(backupKind(backup), "Daily backup");
+    alertAnswers.push(true);
+
+    assert.equal(await restoreOverNotes(backup), true);
+    await settle();
+
+    assert.deepEqual(notes(), [note("Alpha")]);
+    assert.deepEqual(shown(), [["success", "Backup Restored", "1 note"]]);
+    assert.equal(file("Alpha.md"), serializeNoteToMarkdown(stored("Alpha")), "the file says what the note says again");
+    // What was replaced is in a backup of its own, so the restore can be undone
+    const [latest] = backups();
+    assert.equal(backupKind(latest), "Before a restore");
+    assert.equal(latest.noteCount, 2);
+    // No file is removed by a restore: the file of a note the backup does not hold stays
+    assert.deepEqual(files(), ["Alpha.md", "Beta.md"]);
+    assert.deepEqual(trashed, []);
+
+    resetRaycast();
+    alertAnswers.push(true);
+    assert.equal(await restoreOverNotes(latest), true);
+    assert.deepEqual(titles(), ["Alpha", "Beta"]);
+    assert.equal(stored("Alpha").body, "Edited since the backup");
+  });
+
+  test("the backup from before Delete All Notes brings the notes and their files back", async () => {
+    seed([note("Alpha"), note("Beta")], [{ name: "work", color: "red" }]);
+    await catchUp();
+    alertAnswers.push(true);
+    await deleteAllNotes();
+    await settle();
+    assert.deepEqual(files(), []);
+    const backup = backups().find((candidate) => candidate.label === "before-delete-all");
+    assert.ok(backup);
+    assert.equal(backupKind(backup), "Before Delete All Notes");
+
+    resetRaycast();
+    alertAnswers.push(true);
+    assert.equal(await restoreOverNotes(backup), true);
+    await settle();
+
+    assert.deepEqual(notes(), [note("Alpha"), note("Beta")]);
+    assert.deepEqual(files(), ["Alpha.md", "Beta.md"]);
+    assert.equal(file("Alpha.md"), serializeNoteToMarkdown(stored("Alpha")));
+    assert.deepEqual(readStore(dataPaths()).tags, [{ name: "work", color: "red" }]);
+    assert.deepEqual(trashed, []);
+  });
+
+  test("each kind of backup is named for what it was taken for", () => {
+    const kind = (label?: string) =>
+      backupKind({ name: "x", takenAt: new Date(), noteCount: 1, ...(label === undefined ? {} : { label }) });
+    assert.deepEqual([undefined, "pre-upgrade", "before-delete-all", "before-restore", "something-else"].map(kind), [
+      "Daily backup",
+      "Before the update",
+      "Before Delete All Notes",
+      "Before a restore",
+      "Backup",
+    ]);
+  });
+
+  test("after a restore over notes that could not be read, a file with newer text is not written over", async () => {
+    await editedSinceTheBackup();
+    fs.writeFileSync(dataPaths().notes, "{ not json");
+    assert.equal(refreshStore().status, "unreadable");
+
+    await restoreFromBackup(backups()[0]);
+    await settle();
+
+    assert.equal(stored("Alpha").body, "Body of Alpha", "the backup is from before the edit");
+    assert.match(file("Alpha.md"), /Edited since the backup/, "the file is the only copy of the edit left");
+    assert.deepEqual(files(), ["Alpha.md", "Beta.md"]);
+    assert.deepEqual(trashed, []);
+
+    // Saving something else leaves that file alone too
+    await change((draft) => {
+      draft.notes.push(note("Gamma"));
+    }).folder;
+    await settle();
+    assert.match(file("Alpha.md"), /Edited since the backup/);
+
+    // A sync then takes what the files say, and what that replaces goes to the Trash
+    resetRaycast();
+    await runSync();
+    assert.equal(stored("Alpha").body, "Edited since the backup");
+    assert.deepEqual(titles().sort(), ["Alpha", "Beta", "Gamma"]);
+    assert.match(file("Alpha.md"), /Edited since the backup/);
+    assert.equal(trashed.length, 1);
+    assert.match(path.basename(trashed[0]), /Alpha/);
   });
 });
 

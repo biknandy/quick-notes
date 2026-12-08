@@ -1,6 +1,7 @@
 import { Action, ActionPanel, Detail, Icon } from "@raycast/api";
 import { format } from "date-fns";
 import { useMemo } from "react";
+import { DATE_FORMAT } from "../lib/listing";
 import { dataPaths } from "../services/config";
 import { plural } from "../services/feedback";
 import { backups, restoreFromBackup, startWithNoNotes } from "../services/recovery";
@@ -8,7 +9,7 @@ import type { BackupInfo } from "../storage/store";
 import { getTintColor } from "../utils/utils";
 
 const describe = (backup: BackupInfo): string =>
-  `${format(backup.takenAt, "MMMM d, yyyy '@' HH:mm")} · ${plural(backup.noteCount, "note")}`;
+  `${format(backup.takenAt, DATE_FORMAT)} · ${plural(backup.noteCount, "note")}`;
 
 /** Shown instead of a command's own screen while the notes file cannot be read. */
 export default function Recovery({ reason }: { reason?: string }) {

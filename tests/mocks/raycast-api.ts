@@ -55,8 +55,11 @@ export interface ShownAlert {
 export const alerts: ShownAlert[] = [];
 /** How the next alerts are answered, in order: true for the primary action. Unanswered alerts are dismissed. */
 export const alertAnswers: boolean[] = [];
+/** Runs once an alert is up and before it is answered: what goes on elsewhere while the user reads it. */
+export const whileAsked: { run?: () => void } = {};
 export const confirmAlert = async (options: ShownAlert): Promise<boolean> => {
   alerts.push(options);
+  whileAsked.run?.();
   return alertAnswers.shift() ?? false;
 };
 
@@ -135,6 +138,7 @@ export const resetRaycast = (): void => {
   }
   ai.fails = false;
   ai.onChunk = undefined;
+  whileAsked.run = undefined;
   failures.open = false;
   navigation.poppedToRoot = 0;
   navigation.preferencesOpened = 0;

@@ -6,10 +6,14 @@ import {
   autosaveForm,
   deleteNotes,
   deleteTags,
+  duplicateNote,
   importMarkdownFiles,
+  renameNote,
   saveForm,
   setSummary,
+  togglePinned,
   toggleTag,
+  toggleTagWithList,
   updateTag,
   valuesOf,
 } from "../src/lib/edits";
@@ -362,6 +366,122 @@ describe("small edits", () => {
       data.notes.map((item) => item.title),
       ["Beta"],
     );
+  });
+});
+
+describe("pinning, copying and renaming", () => {
+  test("a pin is set and taken off again, and nothing else about the note changes", () => {
+    const data = collection([note("Alpha")]);
+    assert.deepEqual(togglePinned(data, "id-Alpha"), { ...note("Alpha"), pinned: true });
+    assert.equal(data.notes[0].updatedAt, EARLIER, "pinning is not an edit of the note");
+    assert.deepEqual(togglePinned(data, "id-Alpha"), note("Alpha"));
+    assert.equal("pinned" in data.notes[0], false, "a note without a pin is stored as it always was");
+    assert.equal(togglePinned(data, "missing"), undefined);
+  });
+
+  test("a pin stays on a note that is edited", () => {
+    const original = note("Alpha", { pinned: true });
+    const data = collection([original]);
+    const saved = savedNote(
+      saveForm(data, {
+        original,
+        values: form({ title: "Alpha", body: "new" }),
+        now: NOW,
+        newId: ids(),
+        ifChanged: "ask",
+      }),
+    );
+    assert.equal(saved.body, "new");
+    assert.equal(saved.pinned, true);
+  });
+
+  test("a copy has the text, tags, icon, summary and draft state of the note, under a title of its own", () => {
+    const original = note("Alpha", { icon: "Star", tags: ["a", "b"], summary: "short", is_draft: true, pinned: true });
+    const data = collection([original, note("Alpha (1)")]);
+
+    const copy = duplicateNote(data, "id-Alpha", { now: NOW, newId: ids() });
+
+    assert.deepEqual(copy, {
+      id: "new-1",
+      title: "Alpha (2)",
+      icon: "Star",
+      body: "Body of Alpha",
+      tags: ["a", "b"],
+      is_draft: true,
+      summary: "short",
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    assert.deepEqual(
+      data.notes.map((item) => item.title),
+      ["Alpha", "Alpha (1)", "Alpha (2)"],
+    );
+    assert.equal(data.notes[2], copy);
+    assert.deepEqual(data.notes[0], original, "the note that was copied is as it was");
+    // The copy is a note of its own
+    copy?.tags.push("c");
+    assert.deepEqual(data.notes[0].tags, ["a", "b"]);
+  });
+
+  test("a note without an icon, a summary or a pin is copied without them", () => {
+    const data = collection([note("Alpha")]);
+    const copy = duplicateNote(data, "id-Alpha", { now: NOW, newId: ids() });
+    assert.deepEqual(Object.keys(copy ?? {}), ["id", "title", "body", "tags", "is_draft", "createdAt", "updatedAt"]);
+  });
+
+  test("the copy of a note whose title is as long as a title can be still gets a title that fits", () => {
+    const long = "x".repeat(100);
+    const data = collection([note(long)]);
+    const newId = ids();
+    assert.equal(duplicateNote(data, `id-${long}`, { now: NOW, newId })?.title, `${"x".repeat(96)} (1)`);
+    assert.equal(duplicateNote(data, `id-${long}`, { now: NOW, newId })?.title, `${"x".repeat(96)} (2)`);
+    assert.ok(data.notes.every((item) => item.title.length <= 100));
+    assert.equal(new Set(data.notes.map((item) => item.title)).size, 3);
+  });
+
+  test("a note that is gone is not copied", () => {
+    const data = collection([note("Alpha")]);
+    assert.equal(duplicateNote(data, "missing", { now: NOW, newId: ids() }), undefined);
+    assert.equal(data.notes.length, 1);
+  });
+
+  test("a note is renamed unless another note has the title", () => {
+    const data = collection([note("Alpha"), note("Beta")]);
+    assert.equal(renameNote(data, "id-Alpha", "Gamma", NOW), "renamed");
+    assert.deepEqual(data.notes[0], { ...note("Alpha"), title: "Gamma", updatedAt: NOW.toISOString() });
+
+    const later = new Date(NOW.getTime() + 60_000);
+    assert.equal(renameNote(data, "id-Alpha", "Gamma", later), "same");
+    assert.equal(renameNote(data, "id-Alpha", "Beta", later), "taken");
+    assert.equal(renameNote(data, "missing", "Delta", later), "gone");
+    assert.deepEqual(
+      data.notes.map((item) => [item.title, item.updatedAt]),
+      [
+        ["Gamma", NOW.toISOString()],
+        ["Beta", EARLIER],
+      ],
+    );
+  });
+
+  test("a tag that is put on a note joins the tag list if it is new", () => {
+    const data = collection([note("Alpha")], [{ name: "work", color: "red" }]);
+    const color = () => "blue";
+
+    assert.deepEqual(toggleTagWithList(data, "id-Alpha", "ideas", color)?.tags, ["ideas"]);
+    assert.deepEqual(data.tags, [
+      { name: "work", color: "red" },
+      { name: "ideas", color: "blue" },
+    ]);
+    assert.deepEqual(toggleTagWithList(data, "id-Alpha", "work", color)?.tags, ["ideas", "work"]);
+    assert.equal(data.tags.length, 2, "a tag that exists is not added again");
+
+    // Taking it off the note leaves it in the list
+    assert.deepEqual(toggleTagWithList(data, "id-Alpha", "ideas", color)?.tags, ["work"]);
+    assert.equal(data.tags.length, 2);
+
+    assert.equal(toggleTagWithList(data, "missing", "other", color), undefined);
+    assert.equal(data.tags.length, 2, "nothing is added for a note that is gone");
+    assert.equal(data.notes[0].updatedAt, EARLIER);
   });
 });
 

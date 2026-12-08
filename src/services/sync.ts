@@ -1,4 +1,5 @@
-// The Sync with Folder command: the sync itself, and what the user is told about it.
+// Syncing with the Auto Save folder, from the Sync with Folder command and from Sync Now in
+// View Notes: the sync itself, and what the user is told about it.
 import {
   environment,
   LaunchType,
@@ -9,12 +10,14 @@ import {
 } from "@raycast/api";
 import { format } from "date-fns";
 import { describeReport, FolderUnavailableError, syncFolder } from "../storage/folder";
+import type { FolderReport } from "../storage/folder";
 import { autoSaveFolder, folderEnv } from "./config";
 import { plural } from "./feedback";
+import { syncNow } from "./store";
 
 // Shown next to the command in Raycast's root search, so a sync that runs on its own
 // every few minutes can say how it went without a toast
-const setSubtitle = async (subtitle: string): Promise<void> => {
+const showSubtitle = async (subtitle: string): Promise<void> => {
   try {
     await updateCommandMetadata({ subtitle });
   } catch {
@@ -22,9 +25,16 @@ const setSubtitle = async (subtitle: string): Promise<void> => {
   }
 };
 
-export const runSync = async (): Promise<void> => {
-  // A run that Raycast started on its own stays quiet
-  const quiet = environment.launchType === LaunchType.Background;
+interface SyncRun {
+  /** Nothing is shown; how it went is left to the command's subtitle. */
+  quiet: boolean;
+  /** Whether how it went is put next to the running command in Raycast's root search. */
+  subtitle: boolean;
+  run: (folder: string) => Promise<FolderReport | undefined>;
+}
+
+const sync = async ({ quiet, subtitle, run }: SyncRun): Promise<void> => {
+  const setSubtitle = subtitle ? showSubtitle : async () => undefined;
   const folder = autoSaveFolder();
   if (!folder) {
     await setSubtitle("No Auto Save Location set");
@@ -44,7 +54,12 @@ export const runSync = async (): Promise<void> => {
 
   const toast = quiet ? undefined : await showToast({ style: Toast.Style.Animated, title: "Syncing Notes…" });
   try {
-    const report = await syncFolder(folderEnv(folder));
+    const report = await run(folder);
+    if (!report) {
+      // The folder was taken out of the settings while this was starting
+      toast?.hide();
+      return;
+    }
     const problems = report.problems.length;
     await setSubtitle(
       `Synced ${format(new Date(), "HH:mm")} · ${plural(report.noteCount, "note")}` +
@@ -75,3 +90,17 @@ export const runSync = async (): Promise<void> => {
     toast.message = folderMissing || !(error instanceof Error) ? undefined : error.message;
   }
 };
+
+/** The Sync with Folder command. A run that Raycast started on its own stays quiet. */
+export const runSync = (): Promise<void> =>
+  sync({
+    quiet: environment.launchType === LaunchType.Background,
+    subtitle: true,
+    run: (folder) => syncFolder(folderEnv(folder)),
+  });
+
+/**
+ * Sync Now in View Notes: the same sync, run by the list itself, so it works whether or not
+ * the Sync with Folder command is enabled and the list shows what came in.
+ */
+export const syncFromList = (): Promise<void> => sync({ quiet: false, subtitle: false, run: () => syncNow() });

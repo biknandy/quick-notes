@@ -3,43 +3,13 @@ import { useCachedState } from "@raycast/utils";
 import { format } from "date-fns";
 import { useMemo, useState } from "react";
 import { useStore } from "../hooks/useStore";
-import { filterNotes, groupNotes, sortNotes, sortTitles } from "../lib/listing";
+import { DATE_FORMAT, detailMarkdown, filterNotes, groupNotes, sortNotes, sortTitles } from "../lib/listing";
 import type { Sort } from "../lib/listing";
 import type { Note } from "../lib/types";
-import { countWords } from "../lib/words";
+import { wordCountOf } from "../lib/words";
 import { getIcon, getTintColor, isMacOS } from "../utils/utils";
 import Actions from "./actions";
 import type { ViewControls } from "./actions";
-
-const DATE_FORMAT = "MMMM d, yyyy '@' HH:mm";
-
-// Counting words means rendering the note's Markdown, so it is done once per version of a note
-const wordCounts = new WeakMap<Note, number>();
-const wordCount = (note: Note): number => {
-  let count = wordCounts.get(note);
-  if (count === undefined) {
-    try {
-      count = countWords(note.body);
-    } catch {
-      count = 0;
-    }
-    wordCounts.set(note, count);
-  }
-  return count;
-};
-
-const detailMarkdown = (note: Note): string =>
-  note.summary
-    ? `
-### AI Summary
-
-${note.summary}
-
----
-
-${note.body}
-`
-    : note.body;
 
 const NoteItem = ({
   id,
@@ -47,12 +17,18 @@ const NoteItem = ({
   tagColors,
   showInfo,
   controls,
+  filteredTag,
+  onFilterTag,
 }: {
   id: string;
   note: Note;
+  /** The tags of the tag list with their colors. */
   tagColors: Map<string, string>;
   showInfo: boolean;
   controls: ViewControls;
+  /** The tag the list is narrowed to, or "" for all notes. */
+  filteredTag: string;
+  onFilterTag: (tag: string) => void;
 }) => (
   <List.Item
     id={id}
@@ -71,11 +47,14 @@ const NoteItem = ({
                       key={`${index}:${tag}`}
                       text={tag}
                       color={getTintColor(tagColors.get(tag))}
+                      // A click narrows the list to the tag, a click on that tag again widens it.
+                      // Only for tags of the tag list: the filter in the search bar holds no others.
+                      onAction={tagColors.has(tag) ? () => onFilterTag(tag === filteredTag ? "" : tag) : undefined}
                     />
                   ))}
                 </List.Item.Detail.Metadata.TagList>
               )}
-              <List.Item.Detail.Metadata.Label title="Word Count" text={`${wordCount(note)}`} />
+              <List.Item.Detail.Metadata.Label title="Word Count" text={`${wordCountOf(note)}`} />
               <List.Item.Detail.Metadata.Label
                 title="Created At"
                 text={format(new Date(note.createdAt), DATE_FORMAT)}
@@ -99,7 +78,16 @@ const NoteItem = ({
   />
 );
 
-export default function NotesList({ sText, sTag }: { sText?: string; sTag?: string }) {
+export default function NotesList({
+  sText,
+  sTag,
+  selectedNoteId,
+}: {
+  sText?: string;
+  sTag?: string;
+  /** The note to select when the list opens, as a quicklink to a note asks for. */
+  selectedNoteId?: string;
+}) {
   const { notes, tags } = useStore();
   const [menu, setMenu] = useCachedState("menu", false);
   const [storedSort, setSort] = useCachedState<Sort>("sort", "updated");
@@ -107,6 +95,8 @@ export default function NotesList({ sText, sTag }: { sText?: string; sTag?: stri
 
   const [searchText, setSearchText] = useState(sText ?? "");
   const [searchTag, setSearchTag] = useState(sTag ?? "");
+  // Asked of the list only until it has selected the note; from then on the selection is the user's
+  const [selecting, setSelecting] = useState(selectedNoteId);
 
   // What is listed follows from the notes, the search, the tag and the sort order
   const sections = useMemo(() => {
@@ -138,6 +128,8 @@ export default function NotesList({ sText, sTag }: { sText?: string; sTag?: stri
       isShowingDetail={notes.length > 0}
       onSearchTextChange={setSearchText}
       searchText={searchText}
+      selectedItemId={selecting}
+      onSelectionChange={selecting ? (id) => id === selecting && setSelecting(undefined) : undefined}
       searchBarAccessory={
         tags.length > 0 ? (
           <List.Dropdown onChange={setSearchTag} storeValue={false} value={searchTag} placeholder="Tags" tooltip="Tags">
@@ -171,7 +163,16 @@ export default function NotesList({ sText, sTag }: { sText?: string; sTag?: stri
         sections.map((section) => (
           <List.Section key={section.key} title={section.title} subtitle={section.subtitle}>
             {section.rows.map(({ id, note }) => (
-              <NoteItem key={id} id={id} note={note} tagColors={tagColors} showInfo={menu} controls={controls} />
+              <NoteItem
+                key={id}
+                id={id}
+                note={note}
+                tagColors={tagColors}
+                showInfo={menu}
+                controls={controls}
+                filteredTag={searchTag}
+                onFilterTag={setSearchTag}
+              />
             ))}
           </List.Section>
         ))

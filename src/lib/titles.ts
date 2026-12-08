@@ -1,3 +1,5 @@
+import { sliceWhole } from "./text";
+
 /** The text of a leading `# Heading`, if the body starts with one. */
 export const getH1Title = (body: string): string | undefined => {
   const firstLine = body.split("\n", 1)[0]?.trim();
@@ -15,4 +17,22 @@ export const makeUniqueTitle = (base: string, taken: Set<string>): string => {
     i++;
   }
   return `${base} (${i})`;
+};
+
+/**
+ * Like `makeUniqueTitle`, but never longer than `maxLength`: where the number would not fit,
+ * the title is shortened to make room for it.
+ */
+export const fitUniqueTitle = (title: string, taken: Set<string>, maxLength: number): string => {
+  const unique = makeUniqueTitle(title, taken);
+  if (unique.length <= maxLength) {
+    return unique;
+  }
+  for (let i = 1; ; i++) {
+    const suffix = ` (${i})`;
+    const candidate = `${sliceWhole(title, 0, maxLength - suffix.length).trimEnd()}${suffix}`;
+    if (!taken.has(candidate)) {
+      return candidate;
+    }
+  }
 };

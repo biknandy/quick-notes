@@ -1,6 +1,7 @@
 // What View Notes lists for a search, a tag filter and a sort order. No Raycast in here.
 import { compareDesc } from "date-fns";
 import slugify from "slugify";
+import { getH1Title } from "./titles";
 import type { Note, Tag } from "./types";
 
 export const sortTitles = {
@@ -11,6 +12,9 @@ export const sortTitles = {
 } as const;
 
 export type Sort = keyof typeof sortTitles;
+
+/** How the list and the note views write a date, in date-fns terms. */
+export const DATE_FORMAT = "MMMM d, yyyy '@' HH:mm";
 
 /** The words of a search, lower-cased. */
 export const searchWords = (text: string): string[] =>
@@ -75,8 +79,13 @@ export const groupNotes = (notes: Note[], tags: Tag[], sort: Sort): NoteSection[
     }
   };
 
-  const drafts = notes.filter((note) => note.is_draft);
-  const published = notes.filter((note) => !note.is_draft);
+  // A pinned note is listed once, at the top, whatever else it is
+  const pinned = notes.filter((note) => note.pinned);
+  const others = notes.filter((note) => !note.pinned);
+  add({ key: "pinned", title: "Pinned", subtitle: count(pinned), notes: pinned });
+
+  const drafts = others.filter((note) => note.is_draft);
+  const published = others.filter((note) => !note.is_draft);
   add({
     key: "drafts",
     title: "Drafts",
@@ -101,9 +110,32 @@ export const groupNotes = (notes: Note[], tags: Tag[], sort: Sort): NoteSection[
   // A tag can be on a note without being in the tag list, after an import for example.
   // Without a section of their own those notes would not be listed at all.
   const known = new Set(tags.map((tag) => tag.name));
-  const others = published.filter((note) => note.tags.length > 0 && !note.tags.some((tag) => known.has(tag)));
-  add({ key: "other-tags", title: "Other Tags", subtitle: count(others), notes: others });
+  const otherTags = published.filter((note) => note.tags.length > 0 && !note.tags.some((tag) => known.has(tag)));
+  add({ key: "other-tags", title: "Other Tags", subtitle: count(otherTags), notes: otherTags });
   const untagged = published.filter((note) => note.tags.length === 0);
   add({ key: "no-tags", title: "No Tags", subtitle: count(untagged), notes: untagged });
   return sections;
+};
+
+/** What the list shows next to a selected note: its text, below its AI summary if it has one. */
+export const detailMarkdown = (note: Note): string =>
+  note.summary
+    ? `
+### AI Summary
+
+${note.summary}
+
+---
+
+${note.body}
+`
+    : note.body;
+
+/** The whole note for a view of its own: the same, below the title. */
+export const fullNoteMarkdown = (note: Note): string => {
+  // A text that opens with the title as its heading needs no second one
+  if (!note.summary && getH1Title(note.body) === note.title) {
+    return note.body;
+  }
+  return `# ${note.title}\n\n${detailMarkdown(note).trimStart()}`;
 };

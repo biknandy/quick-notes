@@ -11,7 +11,15 @@ import {
   showToast,
   Toast,
 } from "@raycast/api";
-import { autosaveForm, deleteNotes, saveForm, setSummary, toggleTag } from "../lib/edits";
+import {
+  autosaveForm,
+  deleteNotes,
+  duplicateNote as duplicate,
+  saveForm,
+  setSummary,
+  togglePinned,
+  toggleTag,
+} from "../lib/edits";
 import type { FormSave, NoteValues } from "../lib/edits";
 import { newNoteId } from "../lib/ids";
 import type { Note } from "../lib/types";
@@ -102,7 +110,7 @@ export const deleteAllNotes = async (): Promise<void> => {
   const confirmed = await confirmAlert({
     icon: { source: Icon.Trash, tintColor: Color.Red },
     title: "Delete all notes?",
-    message: `This will delete all ${count} notes and cannot be undone.`,
+    message: `This will delete all ${count} notes. A backup is saved first; use Restore Backup to bring them back.`,
     primaryAction: { title: "Delete All", style: Alert.ActionStyle.Destructive },
   });
   if (!confirmed) {
@@ -133,6 +141,29 @@ export const toggleNoteTag = async (note: Note, tag: string): Promise<void> => {
     }
   } catch (error) {
     await showFailure("Tag Not Saved", error);
+  }
+};
+
+/** Pins the note to the top of the list, or takes the pin off again. */
+export const togglePinNote = async (note: Note): Promise<void> => {
+  try {
+    change((draft) => togglePinned(draft, note.id));
+  } catch (error) {
+    await showFailure("Note Not Pinned", error);
+  }
+};
+
+/** Makes a copy of the note under a title of its own. */
+export const duplicateNote = async (note: Note): Promise<void> => {
+  try {
+    const { result, folder } = change((draft) => duplicate(draft, note.id, { now: new Date(), newId: newNoteId }));
+    if (!result) {
+      await showToast({ style: Toast.Style.Failure, title: "Note Not Found", message: "It was deleted meanwhile" });
+      return;
+    }
+    await showToast({ style: Toast.Style.Success, title: "Note Duplicated", message: (await folder) ?? result.title });
+  } catch (error) {
+    await showFailure("Note Not Duplicated", error);
   }
 };
 

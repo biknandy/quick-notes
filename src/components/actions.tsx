@@ -1,4 +1,6 @@
 import { Action, ActionPanel, AI, Color, environment, Icon, Keyboard } from "@raycast/api";
+import { createDeeplink } from "@raycast/utils";
+import { noteDeeplink } from "../lib/links";
 import { sortTitles } from "../lib/listing";
 import type { Sort } from "../lib/listing";
 import { shortcuts } from "../lib/shortcuts";
@@ -8,13 +10,20 @@ import {
   copyNote,
   deleteAllNotes,
   deleteNote,
+  duplicateNote,
   openNoteExternally,
   summarizeNote,
   toggleNoteTag,
+  togglePinNote,
 } from "../services/notes";
+import { suggestTitle } from "../services/suggestions";
+import { syncFromList } from "../services/sync";
 import { getTintColor } from "../utils/utils";
 import CreateEditNoteForm from "./createEditNoteForm";
 import CreateEditTagForm from "./createEditTagForm";
+import NoteDetail from "./noteDetail";
+import RestoreBackup from "./restoreBackup";
+import SuggestTags from "./suggestTags";
 
 /** What the actions need from the list they are shown in. */
 export interface ViewControls {
@@ -31,6 +40,20 @@ const sortIcons: Record<Sort, Icon> = {
   tags: Icon.Tag,
 };
 
+// The link to View Notes is the same for every note. It is worked out once, since that
+// means reading the extension's manifest.
+let viewNotesLink: string | undefined;
+const linkTo = (note: Note): string => {
+  if (viewNotesLink === undefined) {
+    try {
+      viewNotesLink = createDeeplink({ command: "index" });
+    } catch {
+      viewNotesLink = "raycast://extensions/biknandy/quick-notes/index";
+    }
+  }
+  return noteDeeplink(viewNotesLink, note.id);
+};
+
 const newNoteAction = (
   <Action.Push
     title="New Note"
@@ -40,10 +63,36 @@ const newNoteAction = (
   />
 );
 
-/** The actions of View Notes. Without a note (an empty list) only a new note can be made. */
+const syncAction = (
+  <Action
+    title="Sync Now"
+    icon={{ source: Icon.ArrowClockwise, tintColor: getTintColor("indigo") }}
+    shortcut={Keyboard.Shortcut.Common.Refresh}
+    onAction={syncFromList}
+  />
+);
+
+const restoreAction = (
+  <Action.Push
+    title="Restore Backup…"
+    icon={{ source: Icon.ArrowCounterClockwise, tintColor: getTintColor("indigo") }}
+    target={<RestoreBackup />}
+  />
+);
+
+/**
+ * The actions of View Notes. Without a note (an empty list) a note can be made, and notes
+ * can be brought in from the folder or from a backup.
+ */
 const Actions = ({ note, tags, sort, onSort, onToggleInfo }: { note?: Note } & ViewControls) => {
   if (!note) {
-    return <ActionPanel>{newNoteAction}</ActionPanel>;
+    return (
+      <ActionPanel>
+        {newNoteAction}
+        {syncAction}
+        {restoreAction}
+      </ActionPanel>
+    );
   }
 
   return (
@@ -73,7 +122,26 @@ const Actions = ({ note, tags, sort, onSort, onToggleInfo }: { note?: Note } & V
           shortcut={Keyboard.Shortcut.Common.Open}
           onAction={() => openNoteExternally(note)}
         />
+        <Action.Push
+          title="Show Full Note"
+          icon={{ source: Icon.Eye, tintColor: getTintColor("turquoise") }}
+          shortcut={Keyboard.Shortcut.Common.ToggleQuickLook}
+          target={<NoteDetail note={note} />}
+        />
         {newNoteAction}
+        <Action
+          title="Duplicate Note"
+          icon={{ source: Icon.Duplicate, tintColor: getTintColor("green") }}
+          shortcut={Keyboard.Shortcut.Common.Duplicate}
+          onAction={() => duplicateNote(note)}
+        />
+        <Action
+          title={note.pinned ? "Unpin Note" : "Pin Note"}
+          icon={{ source: note.pinned ? Icon.PinDisabled : Icon.Pin, tintColor: getTintColor("amber") }}
+          shortcut={Keyboard.Shortcut.Common.Pin}
+          onAction={() => togglePinNote(note)}
+        />
+        <Action.CreateQuicklink title="Create Quicklink to Note" quicklink={{ name: note.title, link: linkTo(note) }} />
         <Action
           title="Delete Note"
           icon={{ source: Icon.Trash, tintColor: getTintColor("red") }}
@@ -100,6 +168,16 @@ const Actions = ({ note, tags, sort, onSort, onToggleInfo }: { note?: Note } & V
             icon={{ source: Icon.MinusCircle, tintColor: getTintColor("sky") }}
             onAction={() => clearNoteSummary(note)}
             shortcut={shortcuts.clearSummary}
+          />
+          <Action.Push
+            title="Suggest Tags with AI"
+            icon={{ source: Icon.Tag, tintColor: getTintColor("sky") }}
+            target={<SuggestTags note={note} />}
+          />
+          <Action
+            title="Suggest Title with AI"
+            icon={{ source: Icon.Text, tintColor: getTintColor("sky") }}
+            onAction={() => suggestTitle(note)}
           />
         </ActionPanel.Section>
       )}
@@ -148,6 +226,8 @@ const Actions = ({ note, tags, sort, onSort, onToggleInfo }: { note?: Note } & V
             />
           ))}
         </ActionPanel.Submenu>
+        {syncAction}
+        {restoreAction}
       </ActionPanel.Section>
     </ActionPanel>
   );

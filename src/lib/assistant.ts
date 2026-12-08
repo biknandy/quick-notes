@@ -5,7 +5,8 @@ import { format, formatISO } from "date-fns";
 import { DEFAULT_ICON, deleteNotes, MAX_TITLE_LENGTH, registerTags } from "./edits";
 import type { Collection } from "./edits";
 import { searchText, searchWords } from "./listing";
-import { makeUniqueTitle } from "./titles";
+import { sliceWhole } from "./text";
+import { fitUniqueTitle } from "./titles";
 import type { Note } from "./types";
 
 /** How many notes a search lists at most. */
@@ -49,22 +50,6 @@ const cleanName = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /** The text without blank lines in front and without white space at the end. */
 const tidyText = (text: string): string => text.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
-
-const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
-const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
-
-/** `text.slice(start, end)` that never cuts an emoji or another two-part character in half. */
-const sliceWhole = (text: string, start: number, end: number): string => {
-  let from = Math.max(0, start);
-  let to = Math.min(text.length, end);
-  if (from > 0 && isLowSurrogate(text.charCodeAt(from))) {
-    from++;
-  }
-  if (to < text.length && to > from && isHighSurrogate(text.charCodeAt(to - 1))) {
-    to--;
-  }
-  return text.slice(from, to);
-};
 
 const time = (stored: string): number => new Date(stored).getTime() || 0;
 
@@ -383,22 +368,6 @@ const checkTitle = (title: string): void => {
   }
 };
 
-// `title`, or the first of `title (1)`, `title (2)`… that no note has, shortened where it
-// would not fit the form's limit otherwise
-const freeTitle = (title: string, taken: Set<string>): string => {
-  const unique = makeUniqueTitle(title, taken);
-  if (unique.length <= MAX_TITLE_LENGTH) {
-    return unique;
-  }
-  for (let i = 1; ; i++) {
-    const suffix = ` (${i})`;
-    const candidate = `${sliceWhole(title, 0, MAX_TITLE_LENGTH - suffix.length).trimEnd()}${suffix}`;
-    if (!taken.has(candidate)) {
-      return candidate;
-    }
-  }
-};
-
 export interface CreateInput {
   title: string;
   body?: string;
@@ -413,7 +382,7 @@ export const createNote = (data: Collection, input: CreateInput, context: WriteC
   }
   checkTitle(title);
   const tags = resolveTags(data, input.tags);
-  const free = freeTitle(title, new Set(data.notes.map((note) => note.title)));
+  const free = fitUniqueTitle(title, new Set(data.notes.map((note) => note.title)), MAX_TITLE_LENGTH);
   const now = context.now.toISOString();
   const note: Note = {
     id: context.newId(),

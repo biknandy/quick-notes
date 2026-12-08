@@ -2,7 +2,7 @@
 // transaction hands out. They decide what changes; saving is the caller's job. No Raycast
 // and no file system in here.
 import { parseMarkdownNote } from "./frontmatter";
-import { getH1Title, makeUniqueTitle } from "./titles";
+import { fitUniqueTitle, getH1Title, makeUniqueTitle } from "./titles";
 import type { Note, Tag } from "./types";
 
 export interface Collection {
@@ -208,6 +208,74 @@ export const setSummary = (data: Collection, id: string, summary?: string): Note
     } else {
       note.summary = summary;
     }
+  }
+  return note;
+};
+
+/** Pins the note to the top of the list, or takes the pin off again. */
+export const togglePinned = (data: Collection, id: string): Note | undefined => {
+  const note = find(data, id);
+  if (note) {
+    if (note.pinned) {
+      // Left out rather than set to false, so a note that is not pinned is stored as it always was
+      delete note.pinned;
+    } else {
+      note.pinned = true;
+    }
+  }
+  return note;
+};
+
+/** Adds a copy of the note under a title that is still free, and returns the copy. */
+export const duplicateNote = (
+  data: Collection,
+  id: string,
+  options: { now: Date; newId: () => string },
+): Note | undefined => {
+  const source = find(data, id);
+  if (!source) {
+    return undefined;
+  }
+  const now = options.now.toISOString();
+  const copy: Note = {
+    id: options.newId(),
+    title: fitUniqueTitle(source.title, titles(data), MAX_TITLE_LENGTH),
+    ...(source.icon === undefined ? {} : { icon: source.icon }),
+    body: source.body,
+    tags: [...source.tags],
+    is_draft: source.is_draft,
+    ...(source.summary === undefined ? {} : { summary: source.summary }),
+    createdAt: now,
+    updatedAt: now,
+  };
+  data.notes.push(copy);
+  return copy;
+};
+
+export type Rename = "renamed" | "same" | "taken" | "gone";
+
+/** Gives the note another title, unless another note has it. */
+export const renameNote = (data: Collection, id: string, title: string, now: Date): Rename => {
+  const note = find(data, id);
+  if (!note) {
+    return "gone";
+  }
+  if (note.title === title) {
+    return "same";
+  }
+  if (titleTaken(data, title, note)) {
+    return "taken";
+  }
+  note.title = title;
+  note.updatedAt = now.toISOString();
+  return "renamed";
+};
+
+/** Puts the tag on the note or takes it off, and adds a tag that is new to the tag list. */
+export const toggleTagWithList = (data: Collection, id: string, tag: string, color: () => string): Note | undefined => {
+  const note = toggleTag(data, id, tag);
+  if (note?.tags.includes(tag)) {
+    registerTags(data, [tag], color);
   }
   return note;
 };

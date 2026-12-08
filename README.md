@@ -45,7 +45,10 @@ The frontmatter and generated H1 stay in the file only — they're stripped back
 | Edit Note | `⌘`+`E` | `Ctrl`+`E` |
 | Copy Note | `⌘`+`⇧`+`C` | `Ctrl`+`⇧`+`C` |
 | Open Note Externally | `⌘`+`O` | `Ctrl`+`O` |
+| Show Full Note | `⌘`+`Y` | `Ctrl`+`Y` |
 | New Note | `⌘`+`N` | `Ctrl`+`N` |
+| Duplicate Note | `⌘`+`D` | `Ctrl`+`⇧`+`S` |
+| Pin / Unpin Note | `⌘`+`.` | `Ctrl`+`.` |
 | Delete Note | `⌃`+`X` | `Ctrl`+`D` |
 | Delete All Notes | `⌃`+`⇧`+`X` | `Ctrl`+`Alt`+`D` |
 | Summarize with AI | `⌘`+`⇧`+`A` | `Ctrl`+`⇧`+`A` |
@@ -54,6 +57,7 @@ The frontmatter and generated H1 stay in the file only — they're stripped back
 | New Tag | `⌘`+`⇧`+`N` | `Ctrl`+`⇧`+`N` |
 | Toggle Info Panel | `⌘`+`I` | `Ctrl`+`I` |
 | Sort | `⌘`+`S` | `Ctrl`+`S` |
+| Sync Now | `⌘`+`R` | `Ctrl`+`R` |
 
 ### Create Note Arguments
 

@@ -34,6 +34,10 @@ export const commonShortcuts = {
   Remove: { macOS: { modifiers: ["ctrl"], key: "x" }, Windows: { modifiers: ["ctrl"], key: "d" } },
   RemoveAll: { macOS: { modifiers: ["ctrl", "shift"], key: "x" }, Windows: { modifiers: ["ctrl", "alt"], key: "d" } },
   Save: { macOS: { modifiers: ["cmd"], key: "s" }, Windows: { modifiers: ["ctrl"], key: "s" } },
+  ToggleQuickLook: { macOS: { modifiers: ["cmd"], key: "y" }, Windows: { modifiers: ["ctrl"], key: "y" } },
+  Duplicate: { macOS: { modifiers: ["cmd"], key: "d" }, Windows: { modifiers: ["ctrl", "shift"], key: "s" } },
+  Pin: { macOS: { modifiers: ["cmd"], key: "." }, Windows: { modifiers: ["ctrl"], key: "." } },
+  Refresh: { macOS: { modifiers: ["cmd"], key: "r" }, Windows: { modifiers: ["ctrl"], key: "r" } },
 } satisfies Record<string, PlatformShortcut>;
 
 /** The actions of View Notes that have a shortcut, in the order the README lists them. */
@@ -41,7 +45,10 @@ export const viewNotesShortcuts: { action: string; shortcut: PlatformShortcut }[
   { action: "Edit Note", shortcut: commonShortcuts.Edit },
   { action: "Copy Note", shortcut: commonShortcuts.Copy },
   { action: "Open Note Externally", shortcut: commonShortcuts.Open },
+  { action: "Show Full Note", shortcut: commonShortcuts.ToggleQuickLook },
   { action: "New Note", shortcut: commonShortcuts.New },
+  { action: "Duplicate Note", shortcut: commonShortcuts.Duplicate },
+  { action: "Pin / Unpin Note", shortcut: commonShortcuts.Pin },
   { action: "Delete Note", shortcut: commonShortcuts.Remove },
   { action: "Delete All Notes", shortcut: commonShortcuts.RemoveAll },
   { action: "Summarize with AI", shortcut: shortcuts.summarize },
@@ -50,6 +57,7 @@ export const viewNotesShortcuts: { action: string; shortcut: PlatformShortcut }[
   { action: "New Tag", shortcut: shortcuts.newTag },
   { action: "Toggle Info Panel", shortcut: shortcuts.toggleInfo },
   { action: "Sort", shortcut: commonShortcuts.Save },
+  { action: "Sync Now", shortcut: commonShortcuts.Refresh },
 ];
 
 const MAC_KEYS: Record<string, string> = { cmd: "⌘", shift: "⇧", opt: "⌥", alt: "⌥", ctrl: "⌃" };
