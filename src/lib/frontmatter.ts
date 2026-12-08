@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { Note } from "../services/atoms";
+import type { Note } from "../services/atoms";
 
 // Local time without a UTC offset, e.g. 2026-05-07 10:00:00; Jekyll and
 // JS `new Date()` both treat offset-less dates as local/site time

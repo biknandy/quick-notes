@@ -1,28 +1,12 @@
 import { Action, ActionPanel, Form, Icon, popToRoot, showToast, Toast } from "@raycast/api";
 import { useAtom } from "jotai";
 import { Note, notesAtom, tagsAtom, Tag } from "./services/atoms";
-import { parseMarkdownNote } from "./utils/frontmatter";
+import { parseMarkdownNote } from "./lib/frontmatter";
+import { getH1Title, makeUniqueTitle } from "./lib/titles";
 import { getInitialValuesFromFile, getRandomColor, getTintColor } from "./utils/utils";
 import { TAGS_FILE_PATH } from "./services/config";
 import fs from "node:fs";
 import path from "node:path";
-
-const getH1Title = (body: string): string | undefined => {
-  const firstLine = body.split("\n", 1)[0]?.trim();
-  const match = firstLine?.match(/^#\s+(.+)$/);
-  return match?.[1].trim();
-};
-
-const makeUniqueTitle = (base: string, taken: Set<string>): string => {
-  if (!taken.has(base)) {
-    return base;
-  }
-  let i = 1;
-  while (taken.has(`${base} (${i})`)) {
-    i++;
-  }
-  return `${base} (${i})`;
-};
 
 const makeUniqueDate = (date: Date, taken: Set<number>): Date => {
   while (taken.has(date.getTime())) {

@@ -1,12 +1,12 @@
 import { environment, Icon, showToast, trash } from "@raycast/api";
-import { Note, Tag } from "../services/atoms";
+import type { Note, Tag } from "../services/atoms";
 import slugify from "slugify";
 import fs from "node:fs";
 import path from "node:path";
 import { TODO_FILE_PATH } from "../services/config";
 import { marked } from "marked";
 import striptags from "striptags";
-import { parseMarkdownNote, serializeNoteToMarkdown } from "./frontmatter";
+import { parseMarkdownNote, serializeNoteToMarkdown } from "../lib/frontmatter";
 
 export const isMacOS = process.platform === "darwin";
 
