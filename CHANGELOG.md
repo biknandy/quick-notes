@@ -1,5 +1,28 @@
 # Quick Notes Changelog
 
+## [AI Tools, Safer Sync and Notes Upgrades] - {PR_MERGE_DATE}
+
+- Raycast AI can work with your notes: `@quick-notes` searches, reads, creates, appends to, updates, tags and deletes notes, and asks before it changes or deletes anything that exists
+- Mention a single note in AI Chat with `@`
+- New actions in `View Notes`: `Pin Note`, `Duplicate Note`, `Show Full Note`, `Create Quicklink to Note`, `Sync Now`, `Restore Backup…`, `Suggest Tags with AI` and `Suggest Title with AI`
+- Click a tag in the info panel to filter the list by it
+- Notes and tags are backed up before the first change of each day and before `Delete All Notes`, and a backup can be restored from `View Notes`
+- A notes file that can't be read shows a recovery screen instead of an empty list, so the next save can no longer overwrite it
+- `Sync with Folder` only touches files that changed, no longer overwrites edits made outside Raycast that weren't synced yet, and moves a replaced version to the Trash instead of dropping it
+- An edit made in Raycast while the folder was unavailable is no longer undone by the next sync
+- Frontmatter keys Quick Notes doesn't use are kept when a file is rewritten
+- Notes whose titles couldn't become file names (Chinese, Japanese, Korean, emoji, characters Windows doesn't allow) and notes that shared a file name now get files of their own
+- Background sync no longer shows a toast on every run; its result is shown next to the command
+- Search finds notes that have every word of the search in their title, text, tags or AI summary, and no longer matches icon names or dates
+- Saving a note that a sync or Raycast AI changed while its form was open asks whether to overwrite or keep both
+- Fix notes created or imported at the same moment being edited, tagged or deleted together
+- Fix tagging a note with an empty body, and the wrong note being tagged when one note's text contained another's
+- Fix AI summaries not being saved for notes created in the same session
+- Fix the search text being dropped when notes change or a tag is picked, and notes with tags missing from the tag list not showing when sorting by tags
+- Fix opening and closing a note without changes marking it as updated
+- Fix the `Delete All Notes` shortcut for Windows in `README.md`
+- Add tests, run with `npm test`
+
 ## [Enhancement] - 2026-08-28
 
 - Fix all keyboard shortcuts to work on Windows and prevent conflicts
