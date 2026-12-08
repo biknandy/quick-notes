@@ -136,7 +136,7 @@ export const parseInputs: { name: string; input: string }[] = [
   { name: "generated heading with trailing spaces", input: '---\ntitle: "T"\n---\n\n# T   \nbody' },
   { name: "date with offset", input: '---\ntitle: "T"\ndate: 2026-05-07 10:00:00 -0700\n---\nx' },
   { name: "iso date", input: '---\ntitle: "T"\ndate: 2026-05-07T10:00:00.000Z\n---\nx' },
-  { name: "byte order mark", input: '﻿---\ntitle: "T"\n---\n\n# T\n\nx' },
+  { name: "byte order mark", input: '\uFEFF---\ntitle: "T"\n---\n\n# T\n\nx' },
   { name: "indented key is ignored", input: '---\n  title: "indented"\nicon: "Star"\n---\nx' },
   { name: "duplicate keys keep the last", input: '---\ntitle: "first"\ntitle: "second"\n---\nx' },
   { name: "horizontal rule in body", input: "intro\n\n---\n\nafter the rule" },

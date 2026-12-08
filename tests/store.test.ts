@@ -1,0 +1,401 @@
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import {
+  listBackups,
+  normalizeNotes,
+  readStore,
+  restoreBackup,
+  startOver,
+  storePaths,
+  StoreUnreadableError,
+  transact,
+} from "../src/storage/store";
+import type { Note } from "../src/lib/types";
+import { notes as legacyNotes } from "./fixtures/legacy-input";
+import { tempDir } from "./helpers/temp";
+
+const legacyJson = JSON.stringify(legacyNotes, null, 2);
+
+const newStore = (notesText?: string, tagsText?: string) => {
+  const paths = storePaths(tempDir("store"));
+  if (notesText !== undefined) {
+    fs.writeFileSync(paths.notes, notesText);
+  }
+  if (tagsText !== undefined) {
+    fs.writeFileSync(paths.tags, tagsText);
+  }
+  return paths;
+};
+
+const note = (id: string, title = id): Note => ({
+  id,
+  title,
+  body: `${title} body`,
+  tags: [],
+  is_draft: false,
+  createdAt: "2026-05-07T17:00:00.000Z",
+  updatedAt: "2026-05-07T17:00:00.000Z",
+});
+
+const withoutId = ({ id, ...rest }: Note) => {
+  void id;
+  return rest;
+};
+
+describe("reading", () => {
+  test("a new install has no notes and nothing is written", () => {
+    const paths = newStore();
+    const store = readStore(paths);
+    assert.equal(store.status, "ok");
+    assert.deepEqual(store.notes, []);
+    assert.deepEqual(store.tags, []);
+    assert.deepEqual(fs.readdirSync(paths.dir), []);
+  });
+
+  test("notes saved by the published version load unchanged, each with a stable id", () => {
+    const paths = newStore(legacyJson);
+    const first = readStore(paths);
+    const second = readStore(paths);
+    assert.equal(first.status, "ok");
+    assert.deepEqual(first.notes.map(withoutId), legacyNotes);
+    assert.deepEqual(
+      first.notes.map((n) => n.id),
+      second.notes.map((n) => n.id),
+    );
+    assert.equal(new Set(first.notes.map((n) => n.id)).size, legacyNotes.length);
+    // Reading never rewrites the file
+    assert.equal(fs.readFileSync(paths.notes, "utf8"), legacyJson);
+    assert.deepEqual(fs.readdirSync(paths.dir), ["quick-notes.json"]);
+  });
+
+  test("notes that share a creation date and title still get different ids", () => {
+    const twin = { title: "Twin", body: "a", tags: [], is_draft: false, createdAt: "2026-01-01T00:00:00.000Z" };
+    const notes = normalizeNotes([twin, { ...twin, body: "b" }, { ...twin, body: "c" }]);
+    assert.equal(new Set(notes.map((n) => n.id)).size, 3);
+    assert.deepEqual(
+      notes.map((n) => n.id),
+      normalizeNotes([twin, { ...twin, body: "b" }, { ...twin, body: "c" }]).map((n) => n.id),
+    );
+  });
+
+  test("a repeated id is replaced, an existing id is kept", () => {
+    const notes = normalizeNotes([note("same"), note("same", "Other"), note("unique")]);
+    assert.equal(notes[0].id, "same");
+    assert.notEqual(notes[1].id, "same");
+    assert.equal(notes[2].id, "unique");
+  });
+
+  test("missing or odd fields are filled in without dropping what is there", () => {
+    const [loaded] = normalizeNotes([
+      { title: "Sparse", createdAt: "2026-01-01T00:00:00.000Z", icon: null, pinned: "yes", future: { kept: true } },
+      null,
+      "junk",
+    ]);
+    assert.equal(loaded.body, "");
+    assert.deepEqual(loaded.tags, []);
+    assert.equal(loaded.is_draft, false);
+    assert.equal(loaded.updatedAt, "2026-01-01T00:00:00.000Z");
+    assert.equal("icon" in loaded, false);
+    assert.equal("pinned" in loaded, false);
+    assert.deepEqual((loaded as unknown as { future: unknown }).future, { kept: true });
+  });
+
+  for (const [name, text, reason] of [
+    ["invalid JSON", '[{"title": "cut off', "it is not valid JSON"],
+    ["an empty file", "", "it is empty"],
+    ["something other than a list", '{"notes": []}', "it does not contain a list of notes"],
+  ]) {
+    test(`${name} is reported, not treated as no notes`, () => {
+      const paths = newStore(text);
+      const store = readStore(paths);
+      assert.equal(store.status, "unreadable");
+      assert.equal(store.reason, reason);
+      assert.throws(
+        () => transact(paths, (draft) => void draft.notes.push(note("new"))),
+        (error) => error instanceof StoreUnreadableError && error.reason === reason,
+      );
+      // The damaged file is left exactly as it was
+      assert.equal(fs.readFileSync(paths.notes, "utf8"), text);
+    });
+  }
+
+  test("a file with a byte order mark still loads", () => {
+    const paths = newStore(`\uFEFF${JSON.stringify([note("a")])}`);
+    assert.equal(readStore(paths).notes.length, 1);
+  });
+});
+
+describe("saving", () => {
+  test("the file keeps the format the published version writes", () => {
+    const paths = newStore();
+    transact(paths, (draft) => void draft.notes.push(note("a"), note("b")));
+    assert.equal(fs.readFileSync(paths.notes, "utf8"), JSON.stringify([note("a"), note("b")], null, 2));
+  });
+
+  test("changing one note keeps every other note as it was and saves the ids", () => {
+    const paths = newStore(legacyJson);
+    const ids = readStore(paths).notes.map((n) => n.id);
+    transact(paths, (draft) => {
+      draft.notes[0].body = "edited";
+    });
+    const saved: Note[] = JSON.parse(fs.readFileSync(paths.notes, "utf8"));
+    assert.deepEqual(
+      saved.map((n) => n.id),
+      ids,
+    );
+    assert.equal(saved[0].body, "edited");
+    assert.deepEqual(saved.slice(1).map(withoutId), legacyNotes.slice(1));
+  });
+
+  test("a change is applied to what is on disk now, not to an older copy", () => {
+    const paths = newStore();
+    transact(paths, (draft) => void draft.notes.push(note("a")));
+    const stale = readStore(paths).notes;
+    transact(paths, (draft) => void draft.notes.push(note("b")));
+    transact(paths, (draft) => {
+      // An edit prepared while looking at the stale copy
+      const target = draft.notes.find((n) => n.id === stale[0].id);
+      assert.ok(target);
+      target.title = "renamed";
+    });
+    assert.deepEqual(
+      readStore(paths).notes.map((n) => n.title),
+      ["renamed", "b"],
+    );
+  });
+
+  test("a transaction that changes nothing writes nothing", () => {
+    const paths = newStore(legacyJson);
+    const before = fs.statSync(paths.notes).mtimeMs;
+    transact(paths, (draft) => draft.notes.length);
+    assert.equal(fs.statSync(paths.notes).mtimeMs, before);
+    assert.deepEqual(fs.readdirSync(paths.dir), ["quick-notes.json"]);
+  });
+
+  test("an error inside a transaction saves nothing and releases the lock", () => {
+    const paths = newStore(legacyJson);
+    assert.throws(() =>
+      transact(paths, (draft) => {
+        draft.notes.length = 0;
+        throw new Error("boom");
+      }),
+    );
+    assert.equal(fs.readFileSync(paths.notes, "utf8"), legacyJson);
+    assert.equal(fs.existsSync(paths.lock), false);
+  });
+
+  test("a note added without an id gets one", () => {
+    const paths = newStore();
+    transact(paths, (draft) => void draft.notes.push({ ...note(""), title: "No id" }));
+    assert.match(readStore(paths).notes[0].id, /^[0-9a-f-]{36}$/);
+  });
+
+  test("tags and notes are saved together", () => {
+    const paths = newStore(
+      JSON.stringify([{ ...note("a"), tags: ["old"] }]),
+      JSON.stringify([{ name: "old", color: "red" }]),
+    );
+    transact(paths, (draft) => {
+      draft.tags[0].name = "new";
+      draft.notes[0].tags = ["new"];
+    });
+    const store = readStore(paths);
+    assert.deepEqual(store.tags, [{ name: "new", color: "red" }]);
+    assert.deepEqual(store.notes[0].tags, ["new"]);
+  });
+
+  test("an unreadable tags file is set aside instead of overwritten", () => {
+    const paths = newStore(undefined, "{broken");
+    assert.deepEqual(readStore(paths).tags, []);
+    transact(paths, (draft) => void draft.tags.push({ name: "t", color: "red" }), {
+      now: new Date(2026, 11, 7, 9, 30, 5),
+    });
+    assert.deepEqual(readStore(paths).tags, [{ name: "t", color: "red" }]);
+    assert.equal(fs.readFileSync(path.join(paths.dir, "tags.unreadable-2026-12-07T09-30-05.json"), "utf8"), "{broken");
+  });
+
+  test("no temporary or lock files are left behind", () => {
+    const paths = newStore();
+    transact(paths, (draft) => void draft.notes.push(note("a")));
+    transact(paths, (draft) => void draft.tags.push({ name: "t", color: "red" }));
+    assert.deepEqual(fs.readdirSync(paths.dir).sort(), ["backups", "quick-notes.json", "tags.json"]);
+  });
+
+  test("a lock left by a command that was closed mid-save is taken over", () => {
+    const paths = newStore();
+    fs.writeFileSync(paths.lock, "someone-else");
+    const longAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(paths.lock, longAgo, longAgo);
+    const started = Date.now();
+    transact(paths, (draft) => void draft.notes.push(note("a")));
+    assert.ok(Date.now() - started < 500);
+    assert.equal(readStore(paths).notes.length, 1);
+    assert.equal(fs.existsSync(paths.lock), false);
+  });
+
+  test("a save goes ahead after a short wait when the lock stays held", () => {
+    const paths = newStore();
+    fs.writeFileSync(paths.lock, "someone-else");
+    transact(paths, (draft) => void draft.notes.push(note("a")));
+    assert.equal(readStore(paths).notes.length, 1);
+    // The other holder's lock is not ours to remove
+    assert.equal(fs.readFileSync(paths.lock, "utf8"), "someone-else");
+  });
+});
+
+describe("backups", () => {
+  const day = (d: number, h = 9) => new Date(2026, 11, d, h, 0, 0);
+
+  test("the files are copied before the first change of each day", () => {
+    const paths = newStore(
+      JSON.stringify([note("a")], null, 2),
+      JSON.stringify([{ name: "t", color: "red" }], null, 2),
+    );
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    transact(paths, (draft) => void draft.notes.push(note("c")), { now: day(7, 15) });
+    transact(paths, (draft) => void draft.notes.push(note("d")), { now: day(8) });
+    assert.deepEqual(fs.readdirSync(paths.backups).sort(), ["2026-12-07", "2026-12-08"]);
+    const titles = (name: string) =>
+      (JSON.parse(fs.readFileSync(path.join(paths.backups, name, "quick-notes.json"), "utf8")) as Note[]).map(
+        (n) => n.id,
+      );
+    assert.deepEqual(titles("2026-12-07"), ["a"]);
+    assert.deepEqual(titles("2026-12-08"), ["a", "b", "c"]);
+    assert.equal(
+      fs.readFileSync(path.join(paths.backups, "2026-12-07", "tags.json"), "utf8"),
+      JSON.stringify([{ name: "t", color: "red" }], null, 2),
+    );
+  });
+
+  test("notes written by the published version are copied once before their first change", () => {
+    const paths = newStore(legacyJson);
+    transact(paths, (draft) => void draft.notes.pop(), { now: day(7) });
+    transact(paths, (draft) => void draft.notes.pop(), { now: day(8) });
+    assert.equal(fs.readFileSync(path.join(paths.backups, "pre-upgrade", "quick-notes.json"), "utf8"), legacyJson);
+  });
+
+  test("a new install has nothing to back up", () => {
+    const paths = newStore();
+    transact(paths, (draft) => void draft.notes.push(note("a")), { now: day(7) });
+    assert.equal(fs.existsSync(paths.backups), false);
+  });
+
+  test("a labelled backup is taken on request", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    transact(paths, () => undefined, { now: day(7), backupLabel: "unused" });
+    assert.equal(fs.existsSync(paths.backups), false, "nothing changed, so nothing was copied");
+    transact(paths, (draft) => void (draft.notes.length = 0), { now: day(7, 10), backupLabel: "before-delete-all" });
+    assert.deepEqual(fs.readdirSync(paths.backups).sort(), ["2026-12-07", "2026-12-07T10-00-00-before-delete-all"]);
+  });
+
+  test("only the newest seven daily backups are kept", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    for (let d = 1; d <= 10; d++) {
+      transact(paths, (draft) => void draft.notes.push(note(`n${d}`)), { now: day(d) });
+    }
+    assert.deepEqual(
+      fs.readdirSync(paths.backups).sort(),
+      ["04", "05", "06", "07", "08", "09", "10"].map((d) => `2026-12-${d}`),
+    );
+  });
+
+  test("a failed backup does not block the save", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    fs.writeFileSync(paths.backups, "a file where the backups folder should be");
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    assert.equal(readStore(paths).notes.length, 2);
+  });
+
+  test("a backup can be restored over an unreadable file, which is kept", () => {
+    const paths = newStore(JSON.stringify([note("a")]), JSON.stringify([{ name: "t", color: "red" }]));
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    fs.writeFileSync(paths.notes, "{damaged");
+    assert.equal(readStore(paths).status, "unreadable");
+
+    const [latest] = listBackups(paths);
+    assert.equal(latest.name, "2026-12-07");
+    assert.equal(latest.noteCount, 1);
+    restoreBackup(paths, latest.name, new Date(2026, 11, 9, 8, 0, 0));
+
+    const store = readStore(paths);
+    assert.equal(store.status, "ok");
+    assert.deepEqual(
+      store.notes.map((n) => n.id),
+      ["a"],
+    );
+    assert.equal(
+      fs.readFileSync(path.join(paths.dir, "quick-notes.unreadable-2026-12-09T08-00-00.json"), "utf8"),
+      "{damaged",
+    );
+  });
+
+  test("restoring over readable notes backs them up first", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    restoreBackup(paths, "2026-12-07", new Date(2026, 11, 9, 8, 0, 0));
+    assert.deepEqual(
+      readStore(paths).notes.map((n) => n.id),
+      ["a"],
+    );
+    const kept = JSON.parse(
+      fs.readFileSync(path.join(paths.backups, "2026-12-09T08-00-00-before-restore", "quick-notes.json"), "utf8"),
+    ) as Note[];
+    assert.deepEqual(
+      kept.map((n) => n.id),
+      ["a", "b"],
+    );
+  });
+
+  test("starting over sets the unreadable file aside", () => {
+    const paths = newStore("{damaged");
+    startOver(paths, new Date(2026, 11, 9, 8, 0, 0));
+    assert.deepEqual(readStore(paths).notes, []);
+    assert.equal(
+      fs.readFileSync(path.join(paths.dir, "quick-notes.unreadable-2026-12-09T08-00-00.json"), "utf8"),
+      "{damaged",
+    );
+  });
+
+  test("starting over does nothing to a readable file", () => {
+    const paths = newStore(legacyJson);
+    startOver(paths);
+    assert.equal(fs.readFileSync(paths.notes, "utf8"), legacyJson);
+  });
+});
+
+describe("several commands saving at once", () => {
+  test("no change is lost and the file is always valid", async () => {
+    const paths = newStore();
+    const writers = 6;
+    const perWriter = 40;
+    const script = path.join(process.cwd(), "tests", "helpers", "stress-writer.ts");
+    const setup = path.join(process.cwd(), "tests", "setup.mjs");
+
+    let reads = 0;
+    const reader = setInterval(() => {
+      // A view re-reading while others write must never see a half-written file
+      assert.equal(readStore(paths).status, "ok");
+      reads++;
+    }, 2);
+
+    const exits = await Promise.all(
+      Array.from({ length: writers }, (_, index) => {
+        const child = spawn(process.execPath, ["--import", setup, script, paths.dir, `w${index}`, String(perWriter)], {
+          stdio: ["ignore", "ignore", "inherit"],
+        });
+        return new Promise<number | null>((resolve) => child.on("exit", resolve));
+      }),
+    );
+    clearInterval(reader);
+
+    assert.deepEqual(exits, Array(writers).fill(0));
+    assert.ok(reads > 0);
+    const notes = readStore(paths).notes;
+    assert.equal(notes.length, writers * perWriter);
+    assert.equal(new Set(notes.map((n) => n.id)).size, writers * perWriter);
+    assert.deepEqual(fs.readdirSync(paths.dir).sort(), ["backups", "quick-notes.json"]);
+  });
+});
