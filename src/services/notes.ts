@@ -12,6 +12,7 @@ import {
   Toast,
 } from "@raycast/api";
 import {
+  afterSave,
   autosaveForm,
   deleteNotes,
   duplicateNote as duplicate,
@@ -20,7 +21,7 @@ import {
   togglePinned,
   toggleTag,
 } from "../lib/edits";
-import type { FormSave, NoteValues } from "../lib/edits";
+import type { FormSave, FormState, NoteValues } from "../lib/edits";
 import { newNoteId } from "../lib/ids";
 import type { Note } from "../lib/types";
 import { findNoteFile, isFolderAvailable } from "../storage/folder";
@@ -75,13 +76,49 @@ export const submitNoteForm = async ({ original, values, onSaved }: NoteFormSubm
   }
 };
 
-/** Keeps what is in a note form that is being closed without having been saved. */
-export const autosaveNoteForm = (form: { original?: Note; values: NoteValues; asDraft: boolean }): void => {
+/** Keeps what is in a note form that is being closed, as far as it was not saved. */
+export const autosaveNoteForm = (form: Partial<FormState> & { values: NoteValues; asDraft: boolean }): void => {
   try {
     change((draft) => autosaveForm(draft, { ...form, now: new Date(), newId: newNoteId }));
   } catch (error) {
     console.error("Quick Notes could not keep what was in the note form:", error);
   }
+};
+
+/** A note form that is open: what Save Note does, and what closing the form does. */
+export interface OpenNoteForm {
+  /** The note the form is about, if it is about one. Its title is not taken as far as this form goes. */
+  readonly note: Note | undefined;
+  /**
+   * Save Note. `shown` is what the form itself holds, if that can differ from what was
+   * submitted; `onSaved` is called as soon as the note is saved, before the user is told.
+   */
+  save(values: NoteValues, options?: { shown?: NoteValues; onSaved?: () => void }): Promise<NoteFormOutcome>;
+  /** The form is closed: what it holds and has not saved is kept. */
+  close(values: NoteValues, asDraft: boolean): void;
+}
+
+/**
+ * Opens a note form on `note`, or on a new note. Saving and closing go through the one
+ * object, because what closing has to keep depends on what was saved before.
+ */
+export const openNoteForm = (note?: Note): OpenNoteForm => {
+  let form: FormState = { original: note, saved: [] };
+  return {
+    get note() {
+      return form.original;
+    },
+    save: (values, { shown = values, onSaved } = {}) =>
+      submitNoteForm({
+        original: form.original,
+        values,
+        onSaved: (saved) => {
+          form = afterSave(form, saved, [values, shown]);
+          onSaved?.();
+        },
+      }),
+    close: (values, asDraft) => autosaveNoteForm({ ...form, values, asDraft }),
+  };
 };
 
 export const deleteNote = async (note: Note): Promise<void> => {
@@ -169,8 +206,12 @@ export const duplicateNote = async (note: Note): Promise<void> => {
 };
 
 export const copyNote = async (note: Note): Promise<void> => {
-  await Clipboard.copy(note.body);
-  await showToast({ style: Toast.Style.Success, title: "Note Copied" });
+  try {
+    await Clipboard.copy(note.body);
+    await showToast({ style: Toast.Style.Success, title: "Note Copied" });
+  } catch (error) {
+    await showFailure("Note Not Copied", error);
+  }
 };
 
 /** Opens the note's Markdown file in the app that opens Markdown files. */

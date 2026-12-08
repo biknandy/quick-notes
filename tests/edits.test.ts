@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addTag,
+  afterSave,
   autosaveForm,
   deleteNotes,
   deleteTags,
@@ -17,7 +18,7 @@ import {
   updateTag,
   valuesOf,
 } from "../src/lib/edits";
-import type { Collection, FormSaveResult, NoteValues } from "../src/lib/edits";
+import type { Collection, FormSaveResult, FormState, NoteValues } from "../src/lib/edits";
 import type { Note, Tag } from "../src/lib/types";
 
 const NOW = new Date("2026-12-07T12:00:00.000Z");
@@ -336,6 +337,102 @@ describe("closing the note form without saving", () => {
     const kept = close(data, original, { ...valuesOf(original), body: "changed" }, false);
     assert.equal(kept?.id, "new-1");
     assert.equal(kept?.is_draft, false);
+  });
+});
+
+describe("closing a note form that was saved", () => {
+  const save = (data: Collection, state: FormState, values: NoteValues, held = [values]): FormState => {
+    const result = saveForm(data, { original: state.original, values, ifChanged: "ask", now: NOW, newId: ids() });
+    // The form gets a copy of the note, as it does from the command
+    return afterSave(state, structuredClone(savedNote(result)), held);
+  };
+  const close = (data: Collection, state: FormState, values: NoteValues) =>
+    autosaveForm(data, { ...state, values, asDraft: true, now: NOW, newId: () => "kept-on-closing" });
+
+  test("a form for a new note stays one, and keeps only what was typed after the save", () => {
+    const data = collection([]);
+    const held = form({ title: "Idea", body: "a thought" });
+    const state = save(data, { saved: [] }, held);
+    assert.equal(state.original, undefined);
+
+    assert.equal(close(data, state, held), undefined);
+    assert.equal(close(data, state, { ...held, tags: ["a"] }), undefined, "tags alone");
+    assert.equal(close(data, state, { ...held, body: "" }), undefined, "a text that was only emptied");
+    assert.equal(data.notes.length, 1);
+
+    const kept = close(data, state, { ...held, body: "another thought" });
+    assert.deepEqual([kept?.title, kept?.body, kept?.is_draft], ["Idea (1)", "another thought", true]);
+    assert.deepEqual(
+      data.notes.map((item) => item.body),
+      ["a thought", "another thought"],
+    );
+  });
+
+  test("a form for a note goes on from what it holds, not from what the save kept from elsewhere", () => {
+    const original = note("Alpha", { body: "A", tags: ["a"] });
+    const data = collection([original]);
+    // A sync changed the text and the tags while the form was open; the form changes the title
+    data.notes[0].body = "A, and more from a sync";
+    data.notes[0].tags = ["a", "from-file"];
+    const held = { ...valuesOf(original), title: "Alpha renamed" };
+    const state = save(data, { original, saved: [] }, held);
+
+    assert.equal(state.original?.id, original.id);
+    assert.deepEqual(valuesOf(state.original as Note), held);
+    const merged = JSON.stringify(data);
+    assert.equal(close(data, state, held), undefined);
+    // The note the form goes on from is enough for that, whatever else is remembered
+    assert.equal(close(data, { original: state.original, saved: [] }, held), undefined);
+    assert.equal(JSON.stringify(data), merged);
+    assert.equal(data.notes[0].body, "A, and more from a sync");
+    assert.deepEqual(data.notes[0].tags, ["a", "from-file"]);
+  });
+
+  test("what is typed into a note's form after saving is kept with the note, or next to it", () => {
+    const original = note("Alpha", { body: "A" });
+    const held = { ...valuesOf(original), title: "Alpha renamed" };
+
+    // A part nothing else changed
+    const plain = collection([original]);
+    const kept = close(plain, save(plain, { original, saved: [] }, held), { ...held, body: "A, B" });
+    assert.deepEqual([kept?.id, kept?.title, kept?.body], [original.id, "Alpha renamed", "A, B"]);
+    assert.equal(plain.notes.length, 1);
+
+    // A part a sync changed as well: nobody can be asked any more, so both are kept
+    const clashing = collection([original]);
+    clashing.notes[0].body = "A, and more from a sync";
+    close(clashing, save(clashing, { original, saved: [] }, held), { ...held, body: "A, B" });
+    assert.deepEqual(
+      clashing.notes.map((item) => [item.title, item.body, item.is_draft]),
+      [
+        ["Alpha renamed", "A, and more from a sync", false],
+        ["Alpha renamed (1)", "A, B", true],
+      ],
+    );
+  });
+
+  test("what the form itself held when it was saved counts as saved too", () => {
+    // A text field can submit other line endings than it reported while typing
+    const data = collection([]);
+    const submitted = form({ title: "Idea", body: "one\ntwo" });
+    const shown = form({ title: "Idea", body: "one\r\ntwo" });
+    const state = save(data, { saved: [] }, submitted, [submitted, shown]);
+
+    assert.equal(close(data, state, shown), undefined);
+    assert.equal(close(data, state, submitted), undefined);
+    assert.equal(data.notes.length, 1);
+  });
+
+  test("each save replaces what the form remembers of the one before", () => {
+    const data = collection([]);
+    const first = form({ title: "One", body: "first" });
+    const second = form({ title: "Two", body: "second" });
+    const state = save(data, save(data, { saved: [] }, first), second);
+
+    assert.deepEqual(state.saved, [second]);
+    assert.equal(close(data, state, second), undefined);
+    // Back to what the first note says: typed after the last save, so it is kept
+    assert.equal(close(data, state, first)?.title, "One (1)");
   });
 });
 

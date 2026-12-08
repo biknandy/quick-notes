@@ -11,16 +11,26 @@ export default function SuggestTags({ note }: { note: Note }) {
   const { notes, tags } = useStore();
   // The note as it is now, so that a tag shows as applied as soon as it is
   const current = notes.find((candidate) => candidate.id === note.id) ?? note;
-  const { data: suggested = [], isLoading } = usePromise(suggestTags, [note.id], {
-    onError: (error) => showFailure("No Tags Suggested", error),
+  const {
+    data: suggested = [],
+    isLoading,
+    error,
+  } = usePromise(suggestTags, [note.id], {
+    onError: (failure) => showFailure("No Tags Suggested", failure),
   });
+  // Why the list is empty: still asking, the asking failed, or the AI had nothing to add
+  const emptyBecause = isLoading
+    ? current.title
+    : error
+      ? error.message
+      : "The AI found no other tags that fit this note";
 
   return (
     <List isLoading={isLoading} navigationTitle="Suggest Tags" searchBarPlaceholder="Filter the suggested tags">
       <List.EmptyView
         icon={Icon.Tag}
         title={isLoading ? "Asking AI for Tags…" : "No Tags Suggested"}
-        description={isLoading ? current.title : "The AI found no other tags that fit this note"}
+        description={emptyBecause}
       />
       <List.Section title={current.title} subtitle="Suggested tags">
         {suggested.map((tag) => {

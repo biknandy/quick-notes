@@ -7,8 +7,15 @@ import { change, refreshStore } from "./store";
 
 export type TagFormOutcome = "saved" | "taken" | "failed";
 
-/** Saves the tag form: a new tag, or a new name and color for `existing`. */
-export const submitTagForm = async (existing: Tag | undefined, values: Tag): Promise<TagFormOutcome> => {
+/**
+ * Saves the tag form: a new tag, or a new name and color for `existing`. `onSaved` is called
+ * as soon as the tag is saved, before the user is told about it.
+ */
+export const submitTagForm = async (
+  existing: Tag | undefined,
+  values: Tag,
+  onSaved: () => void = () => undefined,
+): Promise<TagFormOutcome> => {
   try {
     const { result, folder } = change((draft) => {
       if (!existing) {
@@ -21,6 +28,7 @@ export const submitTagForm = async (existing: Tag | undefined, values: Tag): Pro
     if (result === "taken") {
       return "taken";
     }
+    onSaved();
     await showToast({
       style: Toast.Style.Success,
       title: existing ? "Tag Updated" : "Tag Saved",

@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import {
   listBackups,
   normalizeNotes,
+  readJson,
   readStore,
   readSyncState,
   restoreBackup,
@@ -126,6 +127,48 @@ describe("reading", () => {
   test("a file with a byte order mark still loads", () => {
     const paths = newStore(`\uFEFF${JSON.stringify([note("a")])}`);
     assert.equal(readStore(paths).notes.length, 1);
+  });
+
+  // Another command can be in the middle of writing the file while this one reads it
+  test("a file caught in the middle of being written is read once the write is through", () => {
+    const whole = JSON.stringify([note("a")], null, 2);
+    const caught: [string, () => void][] = [
+      ["empty", () => fs.writeFileSync(paths.notes, "")],
+      ["cut short", () => fs.writeFileSync(paths.notes, whole.slice(0, 20))],
+      // Stands for a file that cannot be opened for a moment
+      ["busy", () => fs.mkdirSync(paths.notes)],
+    ];
+    const paths = newStore();
+    for (const [how, put] of caught) {
+      fs.rmSync(paths.notes, { recursive: true, force: true });
+      put();
+      assert.equal(readJson(paths.notes, () => undefined).state, "unreadable", how);
+
+      const waits: number[] = [];
+      const read = readJson(paths.notes, (ms) => {
+        waits.push(ms);
+        // The other command finishes its write while this one waits
+        fs.rmSync(paths.notes, { recursive: true, force: true });
+        fs.writeFileSync(paths.notes, whole);
+      });
+      assert.deepEqual(read, { state: "ok", text: whole, value: JSON.parse(whole) }, how);
+      assert.equal(waits.length, 1, how);
+    }
+  });
+
+  test("a file that stays unreadable is given up on after a moment, and a missing one at once", () => {
+    const paths = newStore("{ not json");
+    const waits: number[] = [];
+    const wait = (ms: number) => void waits.push(ms);
+
+    assert.deepEqual(readJson(paths.notes, wait), { state: "unreadable", reason: "it is not valid JSON" });
+    assert.equal(waits.length, 2);
+    assert.ok(waits.every((ms) => ms > 0 && ms <= 50));
+
+    assert.deepEqual(readJson(paths.tags, wait), { state: "missing" });
+    fs.writeFileSync(paths.tags, "[]");
+    assert.equal(readJson(paths.tags, wait).state, "ok");
+    assert.equal(waits.length, 2, "nothing is waited for when the file reads at once or is not there");
   });
 });
 
@@ -336,6 +379,21 @@ describe("backups", () => {
     fs.writeFileSync(paths.backups, "a file where the backups folder should be");
     transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
     assert.equal(readStore(paths).notes.length, 2);
+  });
+
+  test("only folders with a readable notes file are listed as backups", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    // What a file manager leaves behind, an empty folder, and a backup that was damaged
+    fs.writeFileSync(path.join(paths.backups, ".DS_Store"), "junk");
+    fs.mkdirSync(path.join(paths.backups, "2026-12-01"));
+    fs.mkdirSync(path.join(paths.backups, "2026-12-02"));
+    fs.writeFileSync(path.join(paths.backups, "2026-12-02", "quick-notes.json"), "{damaged");
+
+    assert.deepEqual(
+      listBackups(paths).map((backup) => backup.name),
+      ["2026-12-07"],
+    );
   });
 
   test("a backup can be restored over an unreadable file, which is kept", () => {

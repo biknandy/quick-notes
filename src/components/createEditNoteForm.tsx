@@ -1,12 +1,12 @@
 import { Action, ActionPanel, Form, Icon, Keyboard, useNavigation } from "@raycast/api";
 import { useForm } from "@raycast/utils";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useStore } from "../hooks/useStore";
 import { DEFAULT_ICON, MAX_TITLE_LENGTH, valuesOf } from "../lib/edits";
 import type { NoteValues } from "../lib/edits";
 import type { Note } from "../lib/types";
-import { autosaveNoteForm, submitNoteForm } from "../services/notes";
+import { openNoteForm } from "../services/notes";
 import { getTintColor } from "../utils/utils";
 import CreateEditTagForm from "./createEditTagForm";
 
@@ -51,22 +51,28 @@ export default function CreateEditNoteForm({
     () => (note ? valuesOf(note) : { title: title ?? "", icon: DEFAULT_ICON, body: body ?? "", tags: [] }),
     [],
   );
-  // The note the form is about: as it was when the form opened, then as the form last saved it
-  const original = useRef<Note | undefined>(note);
+  // Saving and closing: what closing has to keep depends on what was saved before
+  const [form] = useState(() => openNoteForm(note));
+  // What the form holds, for when it is saved and for when it is closed
+  const held = useRef({ values: initial, isDraft });
+  // Save Note closes the form once. Pressed twice, it must not close the screen below as well.
+  const closed = useRef(false);
 
   const { handleSubmit, itemProps, values, setValidationError } = useForm<NoteForm>({
     async onSubmit(submitted) {
-      const outcome = await submitNoteForm({
-        original: original.current,
-        values: toValues(submitted),
-        onSaved: (saved) => {
-          original.current = saved;
+      const outcome = await form.save(toValues(submitted), {
+        shown: held.current.values,
+        // The form goes as soon as the note is saved, not once the folder has followed:
+        // nothing typed or pressed while waiting can then land on a form that is on its way out
+        onSaved: () => {
+          if (!closed.current) {
+            closed.current = true;
+            pop();
+          }
         },
       });
       if (outcome === "title-taken") {
         setValidationError("title", "Title must be unique");
-      } else if (outcome === "saved") {
-        pop();
       }
     },
     initialValues: { title: initial.title, icon: initial.icon, note: initial.body, tags: initial.tags },
@@ -76,7 +82,7 @@ export default function CreateEditNoteForm({
           return "Title is required";
         } else if (value.length > MAX_TITLE_LENGTH) {
           return "Title < 100 chars";
-        } else if (notes.some((other) => other.title === value && other.id !== original.current?.id)) {
+        } else if (notes.some((other) => other.title === value && other.id !== form.note?.id)) {
           return "Title must be unique";
         }
       },
@@ -85,18 +91,11 @@ export default function CreateEditNoteForm({
 
   // Closing the form without saving keeps what was typed: a new note as a draft, an
   // existing one with its changes. The latest values are kept in a ref for that moment.
-  const closing = useRef({ values: initial, isDraft });
   useEffect(() => {
-    closing.current = { values: toValues(values), isDraft };
+    held.current = { values: toValues(values), isDraft };
   }, [values, isDraft]);
   useEffect(() => {
-    return () => {
-      autosaveNoteForm({
-        original: original.current,
-        values: closing.current.values,
-        asDraft: closing.current.isDraft,
-      });
-    };
+    return () => form.close(held.current.values, held.current.isDraft);
   }, []);
 
   // A value the pickers have no item for would be dropped by them, and saved that way

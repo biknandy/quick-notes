@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { DATE_FORMAT } from "../lib/listing";
 import { dataPaths } from "../services/config";
 import { plural } from "../services/feedback";
-import { backups, restoreFromBackup, startWithNoNotes } from "../services/recovery";
+import { backups, recoverFromBackup, startWithNoNotes } from "../services/recovery";
 import type { BackupInfo } from "../storage/store";
 import { getTintColor } from "../utils/utils";
 
@@ -35,7 +35,7 @@ export default function Recovery({ reason }: { reason?: string }) {
             <Action
               title="Restore Latest Backup"
               icon={{ source: Icon.ArrowCounterClockwise, tintColor: getTintColor("green") }}
-              onAction={() => restoreFromBackup(latest)}
+              onAction={() => recoverFromBackup(latest)}
             />
           )}
           {older.length > 0 && (
@@ -44,7 +44,7 @@ export default function Recovery({ reason }: { reason?: string }) {
               icon={{ source: Icon.Clock, tintColor: getTintColor("sky") }}
             >
               {older.map((backup) => (
-                <Action key={backup.name} title={describe(backup)} onAction={() => restoreFromBackup(backup)} />
+                <Action key={backup.name} title={describe(backup)} onAction={() => recoverFromBackup(backup)} />
               ))}
             </ActionPanel.Submenu>
           )}

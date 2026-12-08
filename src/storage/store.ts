@@ -5,7 +5,7 @@ import path from "node:path";
 import { stripBom } from "../lib/frontmatter";
 import { legacyNoteId, newNoteId } from "../lib/ids";
 import type { Note, PendingRemoval, SyncRecord, SyncState, Tag } from "../lib/types";
-import { removeStaleTempFiles, withLock, writeFileAtomic } from "./atomic";
+import { removeStaleTempFiles, sleepSync, withLock, writeFileAtomic } from "./atomic";
 
 export interface StorePaths {
   dir: string;
@@ -42,10 +42,10 @@ export class StoreUnreadableError extends Error {
   }
 }
 
-type FileRead =
+export type FileRead =
   { state: "missing" } | { state: "ok"; text: string; value: unknown } | { state: "unreadable"; reason: string };
 
-const readJson = (filePath: string): FileRead => {
+const readJsonOnce = (filePath: string): FileRead => {
   let text: string;
   try {
     text = fs.readFileSync(filePath, "utf8");
@@ -60,6 +60,23 @@ const readJson = (filePath: string): FileRead => {
   } catch {
     return { state: "unreadable", reason: text.trim() === "" ? "it is empty" : "it is not valid JSON" };
   }
+};
+
+const READ_ATTEMPTS = 3;
+const READ_RETRY_MS = 25;
+
+// A read can land in the middle of another command's write. Where a file is replaced in one
+// step that cannot be seen. On Windows the file can be busy for a moment, or, when it could
+// not be replaced and was written into instead, be empty or cut short. That passes within
+// milliseconds, so a file is looked at again before it is called unreadable: a view would
+// put the recovery screen in place of what is being typed, and a save would be refused.
+export const readJson = (filePath: string, wait: (ms: number) => void = sleepSync): FileRead => {
+  let read = readJsonOnce(filePath);
+  for (let attempt = 1; read.state === "unreadable" && attempt < READ_ATTEMPTS; attempt++) {
+    wait(READ_RETRY_MS);
+    read = readJsonOnce(filePath);
+  }
+  return read;
 };
 
 const rawText = (read: FileRead): string | undefined => (read.state === "ok" ? read.text : undefined);
@@ -438,7 +455,11 @@ const labelOf = (name: string): string | undefined => {
 export const listBackups = (paths: StorePaths): BackupInfo[] => {
   let names: string[];
   try {
-    names = fs.readdirSync(paths.backups);
+    // A backup is a folder; anything else lying there (a .DS_Store, say) is not looked into
+    names = fs
+      .readdirSync(paths.backups, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
   } catch {
     return [];
   }

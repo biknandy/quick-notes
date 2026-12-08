@@ -71,16 +71,20 @@ export const trash = async (paths: string | string[]) => {
   }
 };
 
+/** Set to make `open` fail, as when no app opens the file, or `Clipboard.copy`. */
+export const failures = { open: false, copy: false };
+
 export const copied: string[] = [];
 export const Clipboard = {
   copy: async (text: string) => {
+    if (failures.copy) {
+      throw new Error("The clipboard is not available");
+    }
     copied.push(text);
   },
 };
 
 export const opened: string[] = [];
-/** Set to make `open` fail, as when no app opens the file. */
-export const failures = { open: false };
 export const open = async (target: string) => {
   if (failures.open) {
     throw new Error("No application can open this file");
@@ -140,6 +144,7 @@ export const resetRaycast = (): void => {
   ai.onChunk = undefined;
   whileAsked.run = undefined;
   failures.open = false;
+  failures.copy = false;
   navigation.poppedToRoot = 0;
   navigation.preferencesOpened = 0;
   environment.launchType = LaunchType.UserInitiated;

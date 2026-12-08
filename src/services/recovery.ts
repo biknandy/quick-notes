@@ -44,6 +44,28 @@ export const restoreFromBackup = async (backup: BackupInfo): Promise<boolean> =>
   }
 };
 
+// The notes file may only have been busy when it was looked at (another command was writing
+// it). If it reads by now, the notes in it are newer than any backup, and the screen that
+// offers to restore one or to start over has nothing left to do.
+const readableAgain = async (): Promise<boolean> => {
+  if (refreshStore().status !== "ok") {
+    return false;
+  }
+  await showToast({
+    style: Toast.Style.Success,
+    title: "Your Notes Can Be Read Again",
+    message: "Nothing was restored or changed",
+  });
+  return true;
+};
+
+/**
+ * Restore on the screen shown while the notes cannot be read: there is nothing to ask
+ * about, but nothing is restored over notes that can be read again by now.
+ */
+export const recoverFromBackup = async (backup: BackupInfo): Promise<boolean> =>
+  (await readableAgain()) ? false : restoreFromBackup(backup);
+
 /**
  * Restore Backup in View Notes. The notes that are there now can be read, so this asks
  * first. Resolves to whether the backup was put back.
@@ -70,7 +92,7 @@ export const startWithNoNotes = async (): Promise<void> => {
       "Quick Notes then starts again with an empty list.",
     primaryAction: { title: "Start with No Notes", style: Alert.ActionStyle.Destructive },
   });
-  if (!confirmed) {
+  if (!confirmed || (await readableAgain())) {
     return;
   }
   try {

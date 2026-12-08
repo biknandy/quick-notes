@@ -1,5 +1,6 @@
 import { Action, ActionPanel, Form, Icon, useNavigation } from "@raycast/api";
 import { useForm } from "@raycast/utils";
+import { useRef } from "react";
 import { useStore } from "../hooks/useStore";
 import { tagNameTaken } from "../lib/edits";
 import type { Tag } from "../lib/types";
@@ -14,14 +15,20 @@ type TagFormValues = {
 export default function CreateEditTagForm({ tag }: { tag?: Tag }) {
   const { tags } = useStore();
   const { pop } = useNavigation();
+  // Saving closes the form once. Pressed twice, it must not close the screen below as well.
+  const closed = useRef(false);
 
   const { handleSubmit, itemProps, setValidationError } = useForm<TagFormValues>({
     async onSubmit(values) {
-      const outcome = await submitTagForm(tag, { name: values.name, color: values.color });
+      // The form goes as soon as the tag is saved, not once the notes' files have followed
+      const outcome = await submitTagForm(tag, { name: values.name, color: values.color }, () => {
+        if (!closed.current) {
+          closed.current = true;
+          pop();
+        }
+      });
       if (outcome === "taken") {
         setValidationError("name", "Tag already exists");
-      } else if (outcome === "saved") {
-        pop();
       }
     },
     initialValues: { name: tag?.name ?? "", color: tag?.color ?? getRandomColor().name },

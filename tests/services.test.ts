@@ -16,12 +16,20 @@ import {
   deleteNote,
   duplicateNote,
   openNoteExternally,
+  openNoteForm,
   submitNoteForm,
   summarizeNote,
   toggleNoteTag,
   togglePinNote,
 } from "../src/services/notes";
-import { backupKind, backups, restoreFromBackup, restoreOverNotes, startWithNoNotes } from "../src/services/recovery";
+import {
+  backupKind,
+  backups,
+  recoverFromBackup,
+  restoreFromBackup,
+  restoreOverNotes,
+  startWithNoNotes,
+} from "../src/services/recovery";
 import { catchUp, change, getStore, refreshStore, settle, subscribe } from "../src/services/store";
 import { suggestTags, suggestTitle, toggleSuggestedTag } from "../src/services/suggestions";
 import { runSync, syncFromList } from "../src/services/sync";
@@ -135,13 +143,13 @@ describe("saving the note form", () => {
     assert.deepEqual(shown(), [["success", "Note Saved", undefined]]);
   });
 
-  test("saving the same form again changes the note it made instead of making another", async () => {
-    let original: Note | undefined;
-    const onSaved = (item: Note) => {
-      original = item;
-    };
-    await submitNoteForm({ original, values: values("Alpha"), onSaved });
-    const outcome = await submitNoteForm({ original, values: values("Alpha", { body: "more" }), onSaved });
+  test("the form of a note that exists changes that note instead of making another", async () => {
+    seed([note("Alpha")]);
+    const outcome = await submitNoteForm({
+      original: stored("Alpha"),
+      values: values("Alpha", { body: "more" }),
+      onSaved: () => undefined,
+    });
 
     assert.equal(outcome, "saved");
     assert.deepEqual(titles(), ["Alpha"]);
@@ -278,19 +286,6 @@ describe("closing the note form without saving", () => {
     assert.equal(stored("Alpha").is_draft, false);
   });
 
-  test("a form whose note was saved a moment ago adds nothing", async () => {
-    let original: Note | undefined;
-    await submitNoteForm({
-      values: values("Alpha"),
-      onSaved: (item) => {
-        original = item;
-      },
-    });
-    const before = notesFile();
-    autosaveNoteForm({ original, values: values("Alpha"), asDraft: true });
-    assert.equal(notesFile(), before);
-  });
-
   test("it never throws, even when nothing can be saved", () => {
     seed([note("Alpha")]);
     fs.writeFileSync(dataPaths().notes, "{ not json");
@@ -302,6 +297,161 @@ describe("closing the note form without saving", () => {
       console.error = logged;
     }
     assert.equal(notesFile(), "{ not json");
+  });
+});
+
+// The form's screen cannot be run outside Raycast; what it does with a note from the moment
+// it opens until it closes is in `openNoteForm`, and gone through here the way a user would.
+describe("a note form from when it opens until it closes", () => {
+  const listed = (): [string, string, boolean][] => notes().map((item) => [item.title, item.body, item.is_draft]);
+
+  test("New Note: saved and closed, there is the one note", async () => {
+    const form = openNoteForm();
+    assert.equal(await form.save(values("Alpha")), "saved");
+    const before = notesFile();
+
+    form.close(values("Alpha"), true);
+
+    assert.equal(notesFile(), before);
+    assert.deepEqual(listed(), [["Alpha", "Body of Alpha", false]]);
+  });
+
+  test("Create Note stays open after saving: another note typed into it is saved as another note", async () => {
+    const form = openNoteForm();
+    await form.save(values("Groceries", { body: "milk" }));
+    assert.equal(form.note, undefined, "the form is still one for a new note");
+
+    assert.equal(await form.save(values("Call plumber", { body: "tuesday" })), "saved");
+    form.close(values("Call plumber", { body: "tuesday" }), true);
+    await settle();
+
+    assert.deepEqual(listed(), [
+      ["Groceries", "milk", false],
+      ["Call plumber", "tuesday", false],
+    ]);
+    assert.deepEqual(files(), ["Call-plumber.md", "Groceries.md"]);
+  });
+
+  test("...and saving it again under the title it just saved is refused, as it always was", async () => {
+    const form = openNoteForm();
+    await form.save(values("Groceries", { body: "milk" }));
+    const before = notesFile();
+
+    assert.equal(await form.save(values("Groceries", { body: "something else" })), "title-taken");
+
+    assert.equal(notesFile(), before);
+  });
+
+  test("...and what is typed after saving is kept as a draft of its own when the form is closed", async () => {
+    const form = openNoteForm();
+    await form.save(values("Groceries", { body: "milk" }));
+    form.close(values("Call plumber", { body: "tuesday" }), true);
+
+    const again = openNoteForm();
+    await again.save(values("Todo", { body: "one" }));
+    again.close(values("Todo", { body: "one, two" }), true);
+
+    assert.deepEqual(listed(), [
+      ["Groceries", "milk", false],
+      ["Call plumber", "tuesday", true],
+      ["Todo", "one", false],
+      ["Todo (1)", "one, two", true],
+    ]);
+  });
+
+  test("...but tags alone are not kept, as when any form is closed", async () => {
+    const form = openNoteForm();
+    await form.save(values("Alpha"));
+    const before = notesFile();
+    form.close(values("Alpha", { tags: ["picked later"] }), true);
+    assert.equal(notesFile(), before);
+  });
+
+  test("Edit Note: closing after a save does not undo what the save kept from elsewhere", async () => {
+    seed([note("Alpha", { body: "A" }), note("Beta", { tags: ["a"] })]);
+    await catchUp();
+
+    // More text comes in from a sync while the form is open; the form changes only the title
+    const alpha = openNoteForm(stored("Alpha"));
+    transact(dataPaths(), (draft) => {
+      draft.notes[0].body = "A, and what a sync brought in";
+    });
+    assert.equal(await alpha.save(values("Alpha renamed", { body: "A" })), "saved");
+    alpha.close(values("Alpha renamed", { body: "A" }), false);
+
+    // Tags come in while the form is open; the form changes only the text
+    const beta = openNoteForm(stored("Beta"));
+    transact(dataPaths(), (draft) => {
+      draft.notes[1].tags = ["a", "from a file"];
+    });
+    assert.equal(await beta.save(values("Beta", { body: "edited", tags: ["a"] })), "saved");
+    beta.close(values("Beta", { body: "edited", tags: ["a"] }), false);
+    await settle();
+
+    assert.equal(stored("Alpha renamed").body, "A, and what a sync brought in");
+    assert.equal(file("Alpha-renamed.md"), serializeNoteToMarkdown(stored("Alpha renamed")));
+    assert.deepEqual(stored("Beta").tags, ["a", "from a file"]);
+    assert.equal(stored("Beta").body, "edited");
+    assert.equal(file("Beta.md"), serializeNoteToMarkdown(stored("Beta")));
+    assert.deepEqual(titles(), ["Alpha renamed", "Beta"]);
+    assert.deepEqual(alerts, []);
+  });
+
+  test("Edit Note: what is typed after saving goes into the same note when the form is closed", async () => {
+    seed([note("Alpha")]);
+    const form = openNoteForm(stored("Alpha"));
+    await form.save(values("Alpha", { body: "first" }));
+    assert.equal(form.note?.id, "id-Alpha");
+
+    form.close(values("Alpha", { body: "first, second" }), false);
+
+    assert.deepEqual(listed(), [["Alpha", "first, second", false]]);
+  });
+
+  test("Edit Note: after Save as Copy the form is about the copy", async () => {
+    seed([note("Alpha")]);
+    const form = openNoteForm(stored("Alpha"));
+    transact(dataPaths(), (draft) => {
+      draft.notes[0].body = "changed elsewhere";
+    });
+    await form.save(values("Alpha", { body: "changed in the form" }));
+    assert.deepEqual(titles(), ["Alpha", "Alpha (1)"]);
+    assert.equal(form.note?.id, stored("Alpha (1)").id);
+
+    const before = notesFile();
+    form.close(values("Alpha", { body: "changed in the form" }), false);
+    assert.equal(notesFile(), before, "closing does not make a third note");
+
+    form.close(values("Alpha", { body: "changed in the form, and more" }), false);
+    assert.deepEqual(listed(), [
+      ["Alpha", "changed elsewhere", false],
+      ["Alpha (1)", "changed in the form, and more", false],
+    ]);
+  });
+
+  test("a field that hands its text back in another shape does not make closing save it again", async () => {
+    // What a text field submits can differ from what the form was told while typing
+    const shown = values("Alpha", { body: "one\r\ntwo" });
+    const form = openNoteForm();
+    await form.save(values("Alpha", { body: "one\ntwo" }), { shown });
+    const before = notesFile();
+
+    form.close(shown, true);
+
+    assert.equal(notesFile(), before);
+  });
+
+  test("the form hears that the note is saved before the user does, and only when it is", async () => {
+    const form = openNoteForm();
+    const toastsShownWhenTold: number[] = [];
+    const onSaved = () => toastsShownWhenTold.push(toasts.length);
+
+    await form.save(values("Alpha"), { onSaved });
+    assert.deepEqual(toastsShownWhenTold, [0]);
+    assert.deepEqual(shown(), [["success", "Note Saved", undefined]]);
+
+    assert.equal(await form.save(values("Alpha"), { onSaved }), "title-taken");
+    assert.deepEqual(toastsShownWhenTold, [0]);
   });
 });
 
@@ -402,6 +552,19 @@ describe("small note actions", () => {
     await copyNote(note("Alpha"));
     assert.deepEqual(copied, ["Body of Alpha"]);
     assert.deepEqual(shown(), [["success", "Note Copied", undefined]]);
+  });
+
+  test("when the clipboard cannot be used, copying says so", async () => {
+    failures.copy = true;
+    const logged = console.error;
+    console.error = () => undefined;
+    try {
+      await copyNote(note("Alpha"));
+    } finally {
+      console.error = logged;
+    }
+    assert.deepEqual(copied, []);
+    assert.deepEqual(shown(), [["failure", "Note Not Copied", "The clipboard is not available"]]);
   });
 
   test("the AI summary is saved while it comes in, and once more when it is complete", async () => {
@@ -748,6 +911,19 @@ describe("tags", () => {
     assert.equal(await submitTagForm(undefined, { name: "Work", color: "blue" }), "taken");
     assert.deepEqual(readStore(dataPaths()).tags, [work]);
     assert.deepEqual(shown(), [["success", "Tag Saved", undefined]]);
+  });
+
+  test("the tag form hears that the tag is saved before the user does, and only when it is", async () => {
+    const toastsShownWhenTold: number[] = [];
+    const onSaved = () => toastsShownWhenTold.push(toasts.length);
+
+    assert.equal(await submitTagForm(undefined, work, onSaved), "saved");
+    assert.deepEqual(toastsShownWhenTold, [0]);
+    assert.equal(toasts.length, 1);
+
+    assert.equal(await submitTagForm(undefined, work, onSaved), "taken");
+    assert.equal(await submitTagForm(work, { name: "job", color: "blue" }, onSaved), "saved");
+    assert.deepEqual(toastsShownWhenTold, [0, 1]);
   });
 
   test("renaming a tag renames it on every note and in every file", async () => {
@@ -1184,7 +1360,7 @@ describe("when the notes file cannot be read", () => {
     const [latest] = backups();
     assert.equal(latest.noteCount, 2);
 
-    await restoreFromBackup(latest);
+    assert.equal(await recoverFromBackup(latest), true);
 
     assert.equal(getStore().status, "ok");
     assert.deepEqual(titles(), ["Alpha", "Beta"]);
@@ -1204,6 +1380,30 @@ describe("when the notes file cannot be read", () => {
     assert.deepEqual(titles(), []);
     assert.equal(fs.readFileSync(path.join(support, setAside()[0]), "utf8"), "{ not json");
     assert.deepEqual(shown(), [["success", "Started with No Notes", undefined]]);
+  });
+
+  test("when the file was only busy and reads again, nothing is restored over it or set aside", async () => {
+    breakNotes();
+    const [latest] = backups();
+    // The other command finishes its write: the notes are whole again, and newer than the backup
+    const whole = JSON.stringify([note("Alpha"), note("Beta"), note("Gamma")], null, 2);
+    fs.writeFileSync(dataPaths().notes, whole);
+    assert.equal(getStore().status, "unreadable", "the recovery screen is still up");
+    const backupsBefore = fs.readdirSync(dataPaths().backups);
+    const again = ["success", "Your Notes Can Be Read Again", "Nothing was restored or changed"];
+
+    assert.equal(await recoverFromBackup(latest), false);
+    assert.equal(getStore().status, "ok", "the views are told, so the screen goes away");
+    assert.deepEqual(shown(), [again]);
+
+    alertAnswers.push(true);
+    await startWithNoNotes();
+    assert.deepEqual(shown(), [again, again]);
+
+    assert.equal(notesFile(), whole);
+    assert.deepEqual(titles(), ["Alpha", "Beta", "Gamma"]);
+    assert.deepEqual(fs.readdirSync(dataPaths().backups), backupsBefore);
+    assert.deepEqual(setAside(), []);
   });
 });
 
