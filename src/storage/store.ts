@@ -2,6 +2,7 @@
 // Nothing in here touches Raycast, so it can be tested against a temporary folder.
 import fs from "node:fs";
 import path from "node:path";
+import { stripBom } from "../lib/frontmatter";
 import { legacyNoteId, newNoteId } from "../lib/ids";
 import type { Note, PendingRemoval, SyncRecord, SyncState, Tag } from "../lib/types";
 import { removeStaleTempFiles, withLock, writeFileAtomic } from "./atomic";
@@ -55,7 +56,7 @@ const readJson = (filePath: string): FileRead => {
       : { state: "unreadable", reason: `it could not be opened (${code ?? "unknown error"})` };
   }
   try {
-    return { state: "ok", text, value: JSON.parse(text.replace(/^\uFEFF/, "")) };
+    return { state: "ok", text, value: JSON.parse(stripBom(text)) };
   } catch {
     return { state: "unreadable", reason: text.trim() === "" ? "it is empty" : "it is not valid JSON" };
   }
@@ -153,7 +154,10 @@ const isSyncRecord = (value: unknown): value is SyncRecord =>
   typeof value.noteHash === "string";
 
 const isRemoval = (value: unknown): value is PendingRemoval =>
-  isObject(value) && typeof value.file === "string" && typeof value.fileHash === "string";
+  isObject(value) &&
+  typeof value.file === "string" &&
+  typeof value.fileHash === "string" &&
+  (value.note === undefined || typeof value.note === "string");
 
 // The sync state only saves work; anything unexpected in it is dropped rather than trusted
 const normalizeSyncState = (stored: unknown): SyncState => {

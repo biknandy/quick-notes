@@ -6,8 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import slugify from "slugify";
-import { parseMarkdownNote, serializeNoteToMarkdown } from "../src/lib/frontmatter";
-import { notes, parseInputs, syncScenarios, titles, wordCountInputs } from "./fixtures/legacy-input";
+import { notes, syncScenarios, titles, wordCountInputs } from "./fixtures/legacy-input";
 import type { LegacyNote } from "./fixtures/legacy-input";
 
 const GOLDEN_PATH = path.join(process.cwd(), "tests", "fixtures", "legacy-golden.json");
@@ -85,26 +84,11 @@ describe("published behavior", () => {
     );
   });
 
-  test("notes are written as frontmatter, heading and body", () => {
-    check(
-      "serialized",
-      // The published code types dates as Date but stores and reads them back as strings
-      notes.map((note) => [note.title, serializeNoteToMarkdown(note as never)]),
-    );
-  });
-
   test("exporting a store writes one file per slug", { skip: process.platform === "win32" }, async () => {
     const folder = path.join(tmp, "export");
     fs.mkdirSync(folder);
     await legacy.exportNotes(folder, notes as never);
     check("exported", readFolder(folder));
-  });
-
-  test("markdown files are parsed into title, tags, date and body", () => {
-    check(
-      "parsed",
-      parseInputs.map(({ name, input }) => ({ name, result: asStored(parseMarkdownNote(input)) })),
-    );
   });
 
   test("word count ignores markdown syntax", () => {

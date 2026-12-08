@@ -34,12 +34,19 @@ export interface SyncRecord {
   noteHash: string;
   /** Set while the note is being written to the file; a file left in this state is not trusted as an edit. */
   pending?: boolean;
+  /** Which run set `pending`. A run only ever settles or takes back a mark that is still its own. */
+  writer?: string;
 }
 
-/** A file that should have gone to the Trash but could not; never imported while it is unchanged. */
+/**
+ * A file that is to go to the Trash: the file of a deleted note, or the file a note had
+ * before it moved to another name. It is never imported while it is unchanged.
+ */
 export interface PendingRemoval {
   file: string;
   fileHash: string;
+  /** The note this was the previous file of. It is only removed once that note has another file. */
+  note?: string;
 }
 
 /** Contents of sync-state.json. Safe to delete: without it, sync falls back to comparing contents. */
