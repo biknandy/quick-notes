@@ -305,6 +305,34 @@ describe("closing the note form without saving", () => {
 describe("a note form from when it opens until it closes", () => {
   const listed = (): [string, string, boolean][] => notes().map((item) => [item.title, item.body, item.is_draft]);
 
+  test("a form that is closed as it was opened changes nothing", async () => {
+    seed([note("Alpha")]);
+    const before = notesFile();
+
+    openNoteForm().close(values("", { body: "" }), true);
+    openNoteForm(stored("Alpha")).close(values("Alpha"), false);
+    // Create Note can be started with a title and a text
+    const given = values("From the command", { body: "given with it" });
+    openNoteForm(undefined, given).close(given, true);
+
+    assert.equal(notesFile(), before);
+    assert.deepEqual(readStore(dataPaths()).notes.length, 1);
+  });
+
+  test("Create Note closed without saving: what was typed is kept as a draft, and gets its file", async () => {
+    const given = values("From the command", { body: "given with it" });
+    openNoteForm(undefined, given).close({ ...given, body: "given with it, and more" }, true);
+    openNoteForm().close(values("Typed from nothing"), true);
+    await settle();
+
+    assert.deepEqual(listed(), [
+      ["From the command", "given with it, and more", true],
+      ["Typed from nothing", "Body of Typed from nothing", true],
+    ]);
+    assert.deepEqual(files(), ["From-the-command.md", "Typed-from-nothing.md"]);
+    assert.deepEqual(shown(), []);
+  });
+
   test("New Note: saved and closed, there is the one note", async () => {
     const form = openNoteForm();
     assert.equal(await form.save(values("Alpha")), "saved");

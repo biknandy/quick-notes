@@ -14,12 +14,15 @@ import {
 import {
   afterSave,
   autosaveForm,
+  DEFAULT_ICON,
   deleteNotes,
   duplicateNote as duplicate,
+  openedForm,
   saveForm,
   setSummary,
   togglePinned,
   toggleTag,
+  valuesOf,
 } from "../lib/edits";
 import type { FormSave, FormState, NoteValues } from "../lib/edits";
 import { newNoteId } from "../lib/ids";
@@ -99,11 +102,16 @@ export interface OpenNoteForm {
 }
 
 /**
- * Opens a note form on `note`, or on a new note. Saving and closing go through the one
- * object, because what closing has to keep depends on what was saved before.
+ * Opens a note form on `note`, or on a new note that starts with `start` (what the command
+ * was given as a title and text, if anything). Saving and closing go through the one
+ * object, because what closing has to keep depends on what the form started with and on
+ * what was saved before.
  */
-export const openNoteForm = (note?: Note): OpenNoteForm => {
-  let form: FormState = { original: note, saved: [] };
+export const openNoteForm = (
+  note?: Note,
+  start: NoteValues = note ? valuesOf(note) : { title: "", icon: DEFAULT_ICON, body: "", tags: [] },
+): OpenNoteForm => {
+  let form = openedForm(note, start);
   return {
     get note() {
       return form.original;

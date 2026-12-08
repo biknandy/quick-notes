@@ -1,6 +1,6 @@
 import { Action, ActionPanel, Form, Icon, Keyboard, useNavigation } from "@raycast/api";
 import { useForm } from "@raycast/utils";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useStore } from "../hooks/useStore";
 import { DEFAULT_ICON, MAX_TITLE_LENGTH, valuesOf } from "../lib/edits";
@@ -52,7 +52,7 @@ export default function CreateEditNoteForm({
     [],
   );
   // Saving and closing: what closing has to keep depends on what was saved before
-  const [form] = useState(() => openNoteForm(note));
+  const [form] = useState(() => openNoteForm(note, initial));
   // What the form holds, for when it is saved and for when it is closed
   const held = useRef({ values: initial, isDraft });
   // Save Note closes the form once. Pressed twice, it must not close the screen below as well.
@@ -91,10 +91,16 @@ export default function CreateEditNoteForm({
 
   // Closing the form without saving keeps what was typed: a new note as a draft, an
   // existing one with its changes. The latest values are kept in a ref for that moment.
-  useEffect(() => {
+  //
+  // Both are layout effects, which run as part of the change on screen and not some time
+  // after it. When the whole command is closed (Esc on Create Note, or Raycast unloading a
+  // command whose window was hidden), Raycast ends the extension as soon as the screen is
+  // taken down, and anything that runs later never does. And what is held must be what is
+  // on screen at the moment Save Note is pressed, not what was there one change before.
+  useLayoutEffect(() => {
     held.current = { values: toValues(values), isDraft };
   }, [values, isDraft]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => form.close(held.current.values, held.current.isDraft);
   }, []);
 

@@ -9,6 +9,7 @@ import {
   deleteTags,
   duplicateNote,
   importMarkdownFiles,
+  openedForm,
   renameNote,
   saveForm,
   setSummary,
@@ -340,7 +341,9 @@ describe("closing the note form without saving", () => {
   });
 });
 
-describe("closing a note form that was saved", () => {
+describe("a note form from when it is opened: what closing it keeps", () => {
+  const EMPTY = form({ title: "" });
+
   const save = (data: Collection, state: FormState, values: NoteValues, held = [values]): FormState => {
     const result = saveForm(data, { original: state.original, values, ifChanged: "ask", now: NOW, newId: ids() });
     // The form gets a copy of the note, as it does from the command
@@ -349,10 +352,43 @@ describe("closing a note form that was saved", () => {
   const close = (data: Collection, state: FormState, values: NoteValues) =>
     autosaveForm(data, { ...state, values, asDraft: true, now: NOW, newId: () => "kept-on-closing" });
 
+  test("a form that is closed as it was opened keeps nothing, whatever it was opened with", () => {
+    // Create Note can be given a title and a text to start with
+    const start = form({ title: "From the command", body: "given with it" });
+    const original = note("Alpha");
+    const data = collection([original]);
+    const before = JSON.stringify(data);
+
+    assert.equal(close(data, openedForm(undefined, EMPTY), EMPTY), undefined);
+    assert.equal(close(data, openedForm(undefined, start), start), undefined);
+    assert.equal(close(data, openedForm(undefined, start), { ...start, tags: ["a"] }), undefined, "tags alone");
+    assert.equal(close(data, openedForm(original, valuesOf(original)), valuesOf(original)), undefined);
+    assert.equal(JSON.stringify(data), before);
+  });
+
+  test("what is typed into a form for a new note is kept as a draft when it is closed", () => {
+    const start = form({ title: "From the command", body: "given with it" });
+    for (const [opened, typed] of [
+      [EMPTY, form({ title: "Idea" })],
+      [EMPTY, form({ title: "Idea", body: "half a thought" })],
+      [start, { ...start, body: "given with it, and more" }],
+      [start, { ...start, title: "Another title" }],
+      [start, { ...start, icon: "Star" }],
+    ]) {
+      const data = collection([]);
+      const kept = close(data, openedForm(undefined, opened), typed);
+      assert.deepEqual(kept && valuesOf(kept), typed);
+      assert.equal(kept?.is_draft, true);
+      assert.deepEqual(data.notes, [kept]);
+    }
+    // Still nothing without a title
+    assert.equal(close(collection([]), openedForm(undefined, EMPTY), form({ title: "", body: "text" })), undefined);
+  });
+
   test("a form for a new note stays one, and keeps only what was typed after the save", () => {
     const data = collection([]);
     const held = form({ title: "Idea", body: "a thought" });
-    const state = save(data, { saved: [] }, held);
+    const state = save(data, openedForm(undefined, EMPTY), held);
     assert.equal(state.original, undefined);
 
     assert.equal(close(data, state, held), undefined);
@@ -375,14 +411,14 @@ describe("closing a note form that was saved", () => {
     data.notes[0].body = "A, and more from a sync";
     data.notes[0].tags = ["a", "from-file"];
     const held = { ...valuesOf(original), title: "Alpha renamed" };
-    const state = save(data, { original, saved: [] }, held);
+    const state = save(data, openedForm(original, valuesOf(original)), held);
 
     assert.equal(state.original?.id, original.id);
     assert.deepEqual(valuesOf(state.original as Note), held);
     const merged = JSON.stringify(data);
     assert.equal(close(data, state, held), undefined);
     // The note the form goes on from is enough for that, whatever else is remembered
-    assert.equal(close(data, { original: state.original, saved: [] }, held), undefined);
+    assert.equal(close(data, { original: state.original, settled: [] }, held), undefined);
     assert.equal(JSON.stringify(data), merged);
     assert.equal(data.notes[0].body, "A, and more from a sync");
     assert.deepEqual(data.notes[0].tags, ["a", "from-file"]);
@@ -394,14 +430,15 @@ describe("closing a note form that was saved", () => {
 
     // A part nothing else changed
     const plain = collection([original]);
-    const kept = close(plain, save(plain, { original, saved: [] }, held), { ...held, body: "A, B" });
+    const opened = openedForm(original, valuesOf(original));
+    const kept = close(plain, save(plain, opened, held), { ...held, body: "A, B" });
     assert.deepEqual([kept?.id, kept?.title, kept?.body], [original.id, "Alpha renamed", "A, B"]);
     assert.equal(plain.notes.length, 1);
 
     // A part a sync changed as well: nobody can be asked any more, so both are kept
     const clashing = collection([original]);
     clashing.notes[0].body = "A, and more from a sync";
-    close(clashing, save(clashing, { original, saved: [] }, held), { ...held, body: "A, B" });
+    close(clashing, save(clashing, opened, held), { ...held, body: "A, B" });
     assert.deepEqual(
       clashing.notes.map((item) => [item.title, item.body, item.is_draft]),
       [
@@ -416,7 +453,7 @@ describe("closing a note form that was saved", () => {
     const data = collection([]);
     const submitted = form({ title: "Idea", body: "one\ntwo" });
     const shown = form({ title: "Idea", body: "one\r\ntwo" });
-    const state = save(data, { saved: [] }, submitted, [submitted, shown]);
+    const state = save(data, openedForm(undefined, EMPTY), submitted, [submitted, shown]);
 
     assert.equal(close(data, state, shown), undefined);
     assert.equal(close(data, state, submitted), undefined);
@@ -427,9 +464,9 @@ describe("closing a note form that was saved", () => {
     const data = collection([]);
     const first = form({ title: "One", body: "first" });
     const second = form({ title: "Two", body: "second" });
-    const state = save(data, save(data, { saved: [] }, first), second);
+    const state = save(data, save(data, openedForm(undefined, EMPTY), first), second);
 
-    assert.deepEqual(state.saved, [second]);
+    assert.deepEqual(state.settled, [second]);
     assert.equal(close(data, state, second), undefined);
     // Back to what the first note says: typed after the last save, so it is kept
     assert.equal(close(data, state, first)?.title, "One (1)");

@@ -97,9 +97,19 @@ export type FormSaveResult =
 export interface FormState {
   /** The note the form is about, holding what the form started from. Left out for a form that makes a new note. */
   original?: Note;
-  /** What the form held when it was last saved, if it was. Closing it keeps only what came after. */
-  saved: NoteValues[];
+  /**
+   * What the form held when it was opened, and from its first save on what it held when it
+   * was last saved. None of that needs keeping when the form is closed: only what was
+   * changed after it does.
+   */
+  settled: NoteValues[];
 }
+
+/** A form as it is when it opens: on `note`, or on a new note that starts with `start`. */
+export const openedForm = (note: Note | undefined, start: NoteValues): FormState => ({
+  original: note,
+  settled: [start],
+});
 
 /**
  * What a form goes by once it has saved `note`. `held` is what it held then: as it was
@@ -120,7 +130,7 @@ export const afterSave = (form: FormState, note: Note, held: NoteValues[]): Form
       body: submitted.body,
       tags: [...submitted.tags],
     },
-    saved: held,
+    settled: held,
   };
 };
 
@@ -166,8 +176,8 @@ export const saveForm = (data: Collection, save: FormSave): FormSaveResult => {
 export interface FormAutosave extends FormContext {
   /** Whether a note that does not exist yet is kept as a draft. */
   asDraft: boolean;
-  /** What the form held when it was last saved, if it was; see `FormState`. */
-  saved?: NoteValues[];
+  /** What needs no keeping, if the form knows; see `FormState`. */
+  settled?: NoteValues[];
 }
 
 // A changed title, text or icon is kept when a form is closed. Tags alone are not, and
@@ -177,8 +187,8 @@ const worthKeeping = (values: NoteValues, before: NoteValues): boolean =>
 
 /**
  * Keeps what is in a note form that was closed without being saved. A form for a new note
- * is kept as soon as it has a title; a form for an existing note when its title, text or
- * icon was changed. A form that was saved keeps only what was changed after that.
+ * is kept when it has a title, a form for an existing note when its title, text or icon was
+ * changed; and in either, only what was changed since the form was opened or last saved.
  * Returns the note that was written, if any.
  */
 export const autosaveForm = (data: Collection, save: FormAutosave): Note | undefined => {
@@ -186,8 +196,8 @@ export const autosaveForm = (data: Collection, save: FormAutosave): Note | undef
   if (values.title === "" || values.title.length > MAX_TITLE_LENGTH) {
     return undefined;
   }
-  if (save.saved?.some((held) => !worthKeeping(values, held))) {
-    // Saved already
+  if (save.settled?.some((held) => !worthKeeping(values, held))) {
+    // Nothing was changed since the form was opened, or since it was saved
     return undefined;
   }
   const addUnderFreeTitle = (isDraft: boolean) =>
