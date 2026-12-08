@@ -19,12 +19,16 @@ export const searchWords = (text: string): string[] =>
     .split(/\s+/)
     .filter((word) => word !== "");
 
+/** What a search looks through: the note's title, body, AI summary and tags, lower-cased. */
+export const searchText = (note: Note): string =>
+  [note.title, note.body, note.summary ?? "", ...note.tags].join("\n").toLowerCase();
+
 /** True when every word is somewhere in the note's title, body, tags or AI summary. */
 export const matchesSearch = (note: Note, words: string[]): boolean => {
   if (words.length === 0) {
     return true;
   }
-  const text = [note.title, note.body, note.summary ?? "", ...note.tags].join("\n").toLowerCase();
+  const text = searchText(note);
   return words.every((word) => text.includes(word));
 };
 

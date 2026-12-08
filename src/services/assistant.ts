@@ -1,0 +1,147 @@
+// What Raycast AI does with the notes. The tools in src/tools and the reader of mentioned
+// notes are thin wrappers around these. Each one looks at what is on disk at that moment,
+// and a change is saved, with its Markdown file, before the AI is told that it is done.
+import { Action } from "@raycast/api";
+import type { Tool } from "@raycast/api";
+import * as assistant from "../lib/assistant";
+import type {
+  AppendInput,
+  CreateInput,
+  MentionItem,
+  NoteDetails,
+  NoteInfo,
+  SearchInput,
+  SearchResult,
+  TagList,
+  UpdateInput,
+  Updated,
+  WriteContext,
+  Written,
+} from "../lib/assistant";
+import type { Collection } from "../lib/edits";
+import { newNoteId } from "../lib/ids";
+import { StoreUnreadableError } from "../storage/store";
+import { getRandomColor } from "../utils/utils";
+import { autoSaveFolder } from "./config";
+import { change, refreshStore, settle } from "./store";
+
+// How much of a note's text the question before deleting it shows: enough to recognize the note
+const DELETE_EXCERPT_LENGTH = 200;
+
+/** What a tool shows the user before it runs. Undefined lets it run without asking. */
+export type Confirmation = Awaited<ReturnType<Tool.Confirmation<never>>>;
+
+/** The notes and tags as they are on disk right now. */
+const current = (): Collection => {
+  const store = refreshStore();
+  if (store.status === "unreadable") {
+    throw new StoreUnreadableError(store.reason ?? "it is damaged");
+  }
+  return store;
+};
+
+const context = (): WriteContext => ({
+  now: new Date(),
+  newId: newNoteId,
+  tagColor: () => getRandomColor().name,
+});
+
+// Saves the change and waits for the Markdown files, since nothing is left running once a
+// tool has answered. What went wrong in the folder is added to what the AI is told; the
+// change itself is saved either way.
+const save = async <T extends { remark?: string }>(fn: (draft: Collection) => T): Promise<T> => {
+  const { result, folder } = change(fn);
+  const problem = await folder;
+  await settle();
+  return problem ? { ...result, remark: [result.remark, problem].filter(Boolean).join(" ") } : result;
+};
+
+export const searchNotes = async (input: SearchInput): Promise<SearchResult> => assistant.searchNotes(current(), input);
+
+export const getNote = async (id: string): Promise<NoteDetails> => assistant.readNote(current(), id);
+
+export const listTags = async (): Promise<TagList> => assistant.listTags(current());
+
+export const createNote = (input: CreateInput): Promise<Written> =>
+  save((draft) => assistant.createNote(draft, input, context()));
+
+export const appendToNote = (input: AppendInput): Promise<Written> =>
+  save((draft) => assistant.appendToNote(draft, input, context()));
+
+export const updateNote = (input: UpdateInput): Promise<Updated> =>
+  save((draft) => assistant.updateNote(draft, input, context()));
+
+export interface Deleted {
+  /** The note that was deleted. */
+  deleted: NoteInfo;
+  /** Set when the note's Markdown file could not be moved to the Trash. */
+  remark?: string;
+}
+
+export const deleteNote = (id: string): Promise<Deleted> =>
+  save((draft): Deleted => ({ deleted: assistant.removeNote(draft, id) }));
+
+// A confirmation names the note that is really meant, whatever the AI called it. When the
+// request cannot be carried out there is nothing to confirm: the tool says what is wrong.
+const confirming = async (describe: () => Confirmation): Promise<Confirmation> => {
+  try {
+    return describe();
+  } catch {
+    return undefined;
+  }
+};
+
+export const confirmAppend = (input: AppendInput): Promise<Confirmation> =>
+  confirming(() => {
+    const { note, text } = assistant.planAppend(current(), input);
+    return {
+      message: "Add this text to the end of the note?",
+      info: [
+        { name: "Note", value: note.title },
+        { name: "Text to Add", value: assistant.clipForConfirmation(text) },
+      ],
+    };
+  });
+
+export const confirmUpdate = (input: UpdateInput): Promise<Confirmation> =>
+  confirming(() => {
+    const plan = assistant.planUpdate(current(), input);
+    if (assistant.onlyTags(plan)) {
+      // Tags are added and taken off one by one, so nothing can get lost by it
+      return undefined;
+    }
+    const replacesText = plan.body !== undefined;
+    return {
+      style: replacesText ? Action.Style.Destructive : Action.Style.Regular,
+      message: replacesText ? "Replace the text of this note? What it says now is overwritten." : "Rename this note?",
+      info: [
+        { name: "Note", value: plan.note.title },
+        { name: "New Title", value: plan.title },
+        { name: "New Text", value: plan.body === undefined ? undefined : assistant.clipForConfirmation(plan.body) },
+        { name: "Tags Added", value: plan.addTags.join(", ") || undefined },
+        { name: "Tags Removed", value: plan.removeTags.join(", ") || undefined },
+      ],
+    };
+  });
+
+export const confirmDelete = (id: string): Promise<Confirmation> =>
+  confirming(() => {
+    const note = assistant.findNote(current(), id);
+    const text = note.body.replace(/\s+/g, " ").trim();
+    return {
+      style: Action.Style.Destructive,
+      message: "Delete this note?",
+      info: [
+        { name: "Note", value: note.title },
+        { name: "Tags", value: note.tags.join(", ") || undefined },
+        { name: "Text", value: text === "" ? undefined : assistant.clipForConfirmation(text, DELETE_EXCERPT_LENGTH) },
+        { name: "Markdown File", value: autoSaveFolder() ? "Moved to the Trash" : undefined },
+      ],
+    };
+  });
+
+/** The notes offered in the @ menu of AI Chat. */
+export const searchMentions = async (query: string): Promise<MentionItem[]> => assistant.mentionItems(current(), query);
+
+/** What the AI reads for a note that was mentioned. */
+export const readMentionedNote = async (uri: string): Promise<string> => assistant.readMention(current(), uri);

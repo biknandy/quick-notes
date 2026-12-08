@@ -23,6 +23,7 @@ export const Color = named("color");
 
 export const Toast = { Style: { Success: "success", Failure: "failure", Animated: "animated" } } as const;
 export const Alert = { ActionStyle: { Default: "default", Destructive: "destructive", Cancel: "cancel" } } as const;
+export const Action = { Style: { Regular: "regular", Destructive: "destructive" } } as const;
 
 export interface ShownToast {
   style?: string;

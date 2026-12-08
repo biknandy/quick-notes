@@ -85,6 +85,52 @@
       "interval": "10m"
     }
   ],
+  "tools": [
+    {
+      "name": "search-notes",
+      "title": "Search Notes",
+      "description": "Find notes by the words in their title, text and tags, or list the notes that have a tag. Returns each note's id, title, tags, dates and an excerpt."
+    },
+    {
+      "name": "get-note",
+      "title": "Get Note",
+      "description": "Read one note in full: its text in Markdown, its title, tags and dates."
+    },
+    {
+      "name": "list-tags",
+      "title": "List Tags",
+      "description": "List the tags of Quick Notes with the number of notes each one is on."
+    },
+    {
+      "name": "create-note",
+      "title": "Create Note",
+      "description": "Create a new note with a title, text in Markdown and tags."
+    },
+    {
+      "name": "append-to-note",
+      "title": "Append to Note",
+      "description": "Add text to the end of a note, keeping everything that is in it."
+    },
+    {
+      "name": "update-note",
+      "title": "Update Note",
+      "description": "Rename a note, replace its text, or add and remove its tags."
+    },
+    {
+      "name": "delete-note",
+      "title": "Delete Note",
+      "description": "Delete one note from Quick Notes."
+    },
+    {
+      "name": "search-note-mentions",
+      "title": "Notes",
+      "description": "Search your notes to mention one in a message to Raycast AI.",
+      "functionalities": [
+        "AI mention search"
+      ]
+    }
+  ],
+  "resourceProvider": "read-note",
   "keywords": [
     "notes",
     "markdown",
