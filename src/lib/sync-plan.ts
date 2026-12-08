@@ -12,6 +12,8 @@ export interface FolderFile {
   name: string;
   /** Left out when the file was not read. Such a file is never changed, removed or imported. */
   content?: string;
+  /** Something else that has a Markdown file's name, a folder for example. No note is given that name. */
+  notAFile?: boolean;
   mtimeMs?: number;
   birthtimeMs?: number;
 }
@@ -156,7 +158,7 @@ export const planSync = (input: PlanInput): SyncPlan => {
   const files = new Map<string, FileView>();
   for (const file of [...input.files].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const parsed = parseMarkdownNote(file.content ?? "");
-    files.set(key(file.name), { ...file, hash: hashText(file.content ?? ""), parsed, used: false });
+    files.set(key(file.name), { ...file, hash: hashText(file.content ?? ""), parsed, used: file.notAFile === true });
   }
   const wasRead = (file: FileView) => file.content !== undefined;
 

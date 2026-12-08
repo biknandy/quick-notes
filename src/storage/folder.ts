@@ -2,6 +2,7 @@
 // Nothing in here touches Raycast: the folder, the data paths and the Trash are passed in.
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   allocateFileNames,
@@ -60,6 +61,20 @@ export interface FolderReport {
   problems: string[];
 }
 
+const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
+/** What a run did, in a few words, e.g. "2 notes imported, 1 file written". Empty when it did nothing. */
+export const describeReport = (report: FolderReport): string =>
+  [
+    report.imported > 0 ? `${plural(report.imported, "note")} imported` : "",
+    report.updated > 0 ? `${plural(report.updated, "note")} updated` : "",
+    report.written > 0 ? `${plural(report.written, "file")} written` : "",
+    report.removed > 0 ? `${plural(report.removed, "file")} moved to the Trash` : "",
+    report.conflicts > 0 ? `${plural(report.conflicts, "Raycast version")} kept in the Trash` : "",
+  ]
+    .filter((part) => part !== "")
+    .join(", ");
+
 const emptyReport = (): FolderReport => ({
   imported: 0,
   updated: 0,
@@ -93,12 +108,17 @@ const reason = (error: unknown): string =>
   (error as NodeJS.ErrnoException)?.code ?? (error instanceof Error ? error.message : String(error));
 
 // Lists the Markdown files in the folder, reading the ones `wanted` asks for. A file that
-// cannot be read is still listed, so its name stays taken, but it is never touched.
+// cannot be read is still listed, so its name stays taken, but it is never touched. The
+// same goes for anything else that has such a name (a folder, say), which no note is given.
 const scanFolder = (folder: string, wanted: (name: string) => boolean): FolderFile[] => {
   const files: FolderFile[] = [];
   for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
     const name = entry.name;
-    if (!name.endsWith(".md") || entry.isDirectory()) {
+    if (!name.endsWith(".md")) {
+      continue;
+    }
+    if (entry.isDirectory()) {
+      files.push({ name, notAFile: true });
       continue;
     }
     if (!wanted(name)) {
@@ -109,6 +129,7 @@ const scanFolder = (folder: string, wanted: (name: string) => boolean): FolderFi
       const filePath = path.join(folder, name);
       const stats = fs.statSync(filePath);
       if (!stats.isFile()) {
+        files.push({ name, notAFile: true });
         continue;
       }
       files.push({
@@ -580,6 +601,25 @@ export const exportChanges = (
  * reads changes back: a file with edits of its own is left for a sync.
  */
 export const exportPending = (env: FolderEnv): Promise<FolderReport> => run(env, { mode: "export" });
+
+/**
+ * Writes every note to a folder once, for the Export Notes command. A file that is already
+ * what its note says is left alone; one that says something else goes to the Trash before
+ * it is replaced; files that are not a note's are not touched. Nothing is remembered about
+ * the folder afterwards, and what is remembered about the Auto Save folder stays as it is.
+ */
+export const exportOnce = async (env: FolderEnv): Promise<FolderReport> => {
+  const scratch = path.join(os.tmpdir(), `quick-notes-export-${randomUUID()}.json`);
+  try {
+    const once: FolderEnv = { ...env, paths: { ...env.paths, sync: scratch } };
+    const notes = readStore(env.paths).notes;
+    // Each note counts as saved just now, which is what makes it win over a file that differs
+    const saved = new Map<string, Note | undefined>(notes.map((note) => [note.id, note]));
+    return await run(once, { mode: "export", saved, only: new Set(saved.keys()) });
+  } finally {
+    fs.rmSync(scratch, { force: true });
+  }
+};
 
 /**
  * For the transaction that deletes notes: marks their files for removal in the same save,

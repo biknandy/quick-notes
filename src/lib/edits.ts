@@ -1,0 +1,327 @@
+// Every change the commands make to notes and tags, as plain functions over the data a
+// transaction hands out. They decide what changes; saving is the caller's job. No Raycast
+// and no file system in here.
+import { parseMarkdownNote } from "./frontmatter";
+import { getH1Title, makeUniqueTitle } from "./titles";
+import type { Note, Tag } from "./types";
+
+export interface Collection {
+  notes: Note[];
+  tags: Tag[];
+}
+
+/** What the note form edits. */
+export interface NoteValues {
+  title: string;
+  icon: string;
+  body: string;
+  tags: string[];
+}
+
+export const DEFAULT_ICON = "Document";
+export const MAX_TITLE_LENGTH = 100;
+
+/** A note as the form shows it. */
+export const valuesOf = (note: Note): NoteValues => ({
+  title: note.title,
+  icon: note.icon ?? DEFAULT_ICON,
+  body: note.body,
+  tags: [...note.tags],
+});
+
+const FIELDS = ["title", "icon", "body", "tags"] as const;
+type Field = (typeof FIELDS)[number];
+
+const sameField = (field: Field, a: NoteValues, b: NoteValues): boolean =>
+  field === "tags"
+    ? a.tags.length === b.tags.length && a.tags.every((tag, i) => tag === b.tags[i])
+    : a[field] === b[field];
+
+export const sameValues = (a: NoteValues, b: NoteValues): boolean => FIELDS.every((field) => sameField(field, a, b));
+
+const titles = (data: Collection): Set<string> => new Set(data.notes.map((note) => note.title));
+
+const titleTaken = (data: Collection, title: string, except?: Note): boolean =>
+  data.notes.some((note) => note !== except && note.title === title);
+
+interface FormContext {
+  /** The note the form is about, as it was when editing began. Left out for a note that does not exist yet. */
+  original?: Note;
+  values: NoteValues;
+  now: Date;
+  newId: () => string;
+}
+
+const addNote = (data: Collection, context: FormContext, title: string, isDraft: boolean): Note => {
+  const { values, now } = context;
+  const note: Note = {
+    id: context.newId(),
+    title,
+    icon: values.icon,
+    body: values.body,
+    tags: [...values.tags],
+    is_draft: isDraft,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+  data.notes.push(note);
+  return note;
+};
+
+// Compares the form, the note as it was when the form opened and the note as it is now.
+// `mine` are the parts the form changed; they clash when the same part was changed by
+// something else in the meantime (a sync, an AI tool, another window) to something different.
+const compare = (context: FormContext, stored: Note) => {
+  const before = valuesOf(context.original as Note);
+  const theirs = valuesOf(stored);
+  const mine = (field: Field) => !sameField(field, context.values, before);
+  const clash = FIELDS.some(
+    (field) => mine(field) && !sameField(field, theirs, before) && !sameField(field, context.values, theirs),
+  );
+  return { theirs, mine, clash };
+};
+
+export interface FormSave extends FormContext {
+  /** What to do when something else changed the same part of the note while the form was open. */
+  ifChanged: "ask" | "overwrite" | "copy";
+}
+
+export type FormSaveResult =
+  | { status: "saved"; note: Note; copied: boolean }
+  /** Nothing was saved: the caller has to ask whether to overwrite or to keep both. */
+  | { status: "conflict" }
+  /** Nothing was saved: another note has this title by now. */
+  | { status: "title-taken" };
+
+/** Saves the note form: a new note, or the changes to an existing one. */
+export const saveForm = (data: Collection, save: FormSave): FormSaveResult => {
+  const { values, now } = save;
+  const stored = save.original && data.notes.find((note) => note.id === save.original?.id);
+  if (!stored) {
+    // A new note, or one that was deleted while its form was open
+    if (titleTaken(data, values.title)) {
+      return { status: "title-taken" };
+    }
+    return { status: "saved", note: addNote(data, save, values.title, false), copied: false };
+  }
+
+  const { theirs, mine, clash } = compare(save, stored);
+  if (clash && save.ifChanged === "ask") {
+    return { status: "conflict" };
+  }
+  if (clash && save.ifChanged === "copy") {
+    return {
+      status: "saved",
+      note: addNote(data, save, makeUniqueTitle(values.title, titles(data)), false),
+      copied: true,
+    };
+  }
+  // The parts the form did not touch keep what they hold now, unless the whole note is
+  // being overwritten on request
+  const pick = <F extends Field>(field: F): NoteValues[F] => (clash || mine(field) ? values[field] : theirs[field]);
+  const title = pick("title");
+  if (title !== stored.title && titleTaken(data, title, stored)) {
+    return { status: "title-taken" };
+  }
+  stored.title = title;
+  stored.icon = pick("icon");
+  stored.body = pick("body");
+  stored.tags = [...pick("tags")];
+  stored.is_draft = false;
+  stored.updatedAt = now.toISOString();
+  return { status: "saved", note: stored, copied: false };
+};
+
+export interface FormAutosave extends FormContext {
+  /** Whether a note that does not exist yet is kept as a draft. */
+  asDraft: boolean;
+}
+
+/**
+ * Keeps what is in a note form that was closed without being saved. A form for a new note
+ * is kept as soon as it has a title; a form for an existing note when its title, text or
+ * icon was changed. Returns the note that was written, if any.
+ */
+export const autosaveForm = (data: Collection, save: FormAutosave): Note | undefined => {
+  const { values, now } = save;
+  if (values.title === "" || values.title.length > MAX_TITLE_LENGTH) {
+    return undefined;
+  }
+  const addUnderFreeTitle = (isDraft: boolean) =>
+    addNote(data, save, makeUniqueTitle(values.title, titles(data)), isDraft);
+  if (!save.original) {
+    return addUnderFreeTitle(save.asDraft);
+  }
+
+  const before = valuesOf(save.original);
+  const worthKeeping =
+    (values.body !== "" && values.body !== before.body) || values.title !== before.title || values.icon !== before.icon;
+  if (!worthKeeping) {
+    return undefined;
+  }
+  const stored = data.notes.find((note) => note.id === save.original?.id);
+  if (!stored) {
+    // Deleted while its form was open
+    return addUnderFreeTitle(save.asDraft);
+  }
+  const { theirs, mine, clash } = compare(save, stored);
+  if (clash) {
+    // Nobody can be asked any more, so both versions are kept
+    return addUnderFreeTitle(true);
+  }
+  const kept: NoteValues = {
+    // A title another note has by now is not taken over
+    title: mine("title") && !titleTaken(data, values.title, stored) ? values.title : theirs.title,
+    icon: mine("icon") ? values.icon : theirs.icon,
+    body: mine("body") ? values.body : theirs.body,
+    tags: mine("tags") ? [...values.tags] : theirs.tags,
+  };
+  if (sameValues(kept, theirs)) {
+    // The note already says all of it
+    return undefined;
+  }
+  stored.title = kept.title;
+  stored.icon = kept.icon;
+  stored.body = kept.body;
+  stored.tags = kept.tags;
+  stored.updatedAt = now.toISOString();
+  return stored;
+};
+
+const find = (data: Collection, id: string): Note | undefined => data.notes.find((note) => note.id === id);
+
+/** Adds the tag to the note, or removes it if the note has it. */
+export const toggleTag = (data: Collection, id: string, tag: string): Note | undefined => {
+  const note = find(data, id);
+  if (note) {
+    note.tags = note.tags.includes(tag) ? note.tags.filter((name) => name !== tag) : [...note.tags, tag];
+  }
+  return note;
+};
+
+/** Sets the AI summary of a note, or removes it when `summary` is left out. */
+export const setSummary = (data: Collection, id: string, summary?: string): Note | undefined => {
+  const note = find(data, id);
+  if (note) {
+    if (summary === undefined) {
+      delete note.summary;
+    } else {
+      note.summary = summary;
+    }
+  }
+  return note;
+};
+
+/** Removes the notes with these ids and returns them. */
+export const deleteNotes = (data: Collection, ids: string[]): Note[] => {
+  const gone = data.notes.filter((note) => ids.includes(note.id));
+  if (gone.length > 0) {
+    data.notes = data.notes.filter((note) => !ids.includes(note.id));
+  }
+  return gone;
+};
+
+/** True when a tag with this name exists already, whatever its capitals. */
+export const tagNameTaken = (tags: Tag[], name: string, except?: string): boolean =>
+  tags.some((tag) => tag.name.toLocaleLowerCase() === name.toLocaleLowerCase() && tag.name !== except);
+
+export const addTag = (data: Collection, tag: Tag): "saved" | "taken" => {
+  if (tagNameTaken(data.tags, tag.name)) {
+    return "taken";
+  }
+  data.tags.push({ name: tag.name, color: tag.color });
+  return "saved";
+};
+
+/** Changes a tag's name and color. A new name is carried over to every note that has the tag. */
+export const updateTag = (data: Collection, currentName: string, tag: Tag): "saved" | "taken" | "gone" => {
+  if (!data.tags.some((known) => known.name === currentName)) {
+    return "gone";
+  }
+  if (tagNameTaken(data.tags, tag.name, currentName)) {
+    return "taken";
+  }
+  data.tags = data.tags.map((known) =>
+    known.name === currentName ? { ...known, name: tag.name, color: tag.color } : known,
+  );
+  if (tag.name !== currentName) {
+    for (const note of data.notes) {
+      if (note.tags.includes(currentName)) {
+        note.tags = [...new Set(note.tags.map((name) => (name === currentName ? tag.name : name)))];
+      }
+    }
+  }
+  return "saved";
+};
+
+/** Removes tags from the tag list and from every note. */
+export const deleteTags = (data: Collection, names: string[]): void => {
+  data.tags = data.tags.filter((tag) => !names.includes(tag.name));
+  for (const note of data.notes) {
+    if (note.tags.some((name) => names.includes(name))) {
+      note.tags = note.tags.filter((name) => !names.includes(name));
+    }
+  }
+};
+
+/** Adds the tags that are not in the tag list yet, so they show up in the tag pickers. */
+export const registerTags = (data: Collection, names: string[], color: () => string): void => {
+  const known = new Set(data.tags.map((tag) => tag.name));
+  for (const name of names) {
+    if (!known.has(name)) {
+      known.add(name);
+      data.tags.push({ name, color: color() });
+    }
+  }
+};
+
+export interface MarkdownFile {
+  /** The file's name without its extension. */
+  name: string;
+  content: string;
+  /** When the file was created, if the file system knows. */
+  createdAt?: Date;
+}
+
+/** Turns Markdown files into notes, as the Import Notes command does. Returns the new notes. */
+export const importMarkdownFiles = (
+  data: Collection,
+  files: MarkdownFile[],
+  options: { now: Date; newId: () => string; tagColor: () => string },
+): Note[] => {
+  const takenTitles = titles(data);
+  // The published version told notes apart by their creation time; keeping the times
+  // distinct costs nothing and keeps the data in the shape that version expects
+  const takenTimes = new Set(data.notes.map((note) => new Date(note.createdAt).getTime()));
+  const imported = files.map((file) => {
+    const parsed = parseMarkdownNote(file.content);
+    const title = makeUniqueTitle(file.name.trim() || getH1Title(parsed.body) || "Untitled note", takenTitles);
+    takenTitles.add(title);
+
+    const known = [parsed.createdAt, file.createdAt].find((date) => date !== undefined && !isNaN(date.getTime()));
+    let createdAt = known ?? options.now;
+    while (takenTimes.has(createdAt.getTime())) {
+      createdAt = new Date(createdAt.getTime() + 1);
+    }
+    takenTimes.add(createdAt.getTime());
+
+    const note: Note = {
+      id: options.newId(),
+      title,
+      icon: parsed.icon ?? DEFAULT_ICON,
+      body: parsed.body,
+      tags: parsed.tags ?? [],
+      is_draft: false,
+      createdAt: createdAt.toISOString(),
+      updatedAt: options.now.toISOString(),
+    };
+    return note;
+  });
+  data.notes.push(...imported);
+  registerTags(
+    data,
+    imported.flatMap((note) => note.tags),
+    options.tagColor,
+  );
+  return imported;
+};

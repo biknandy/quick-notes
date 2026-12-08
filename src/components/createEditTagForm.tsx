@@ -1,7 +1,9 @@
-import { Action, ActionPanel, Form, Icon, showToast, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Form, Icon, useNavigation } from "@raycast/api";
 import { useForm } from "@raycast/utils";
-import { useAtom } from "jotai";
-import { notesAtom, Tag, tagsAtom } from "../services/atoms";
+import { useStore } from "../hooks/useStore";
+import { tagNameTaken } from "../lib/edits";
+import type { Tag } from "../lib/types";
+import { submitTagForm } from "../services/tags";
 import { colors, getRandomColor, getTintColor } from "../utils/utils";
 
 type TagFormValues = {
@@ -10,31 +12,17 @@ type TagFormValues = {
 };
 
 export default function CreateEditTagForm({ tag }: { tag?: Tag }) {
-  const [tags, setTags] = useAtom(tagsAtom);
-  const [notes, setNotes] = useAtom(notesAtom);
+  const { tags } = useStore();
   const { pop } = useNavigation();
 
-  const { handleSubmit, itemProps } = useForm<TagFormValues>({
+  const { handleSubmit, itemProps, setValidationError } = useForm<TagFormValues>({
     async onSubmit(values) {
-      if (tag) {
-        // Rename the tag across all notes before updating the tag store, so the
-        // tagsAtom deleted-tag cleanup doesn't strip the tag from notes
-        if (tag.name !== values.name && notes.length > 0) {
-          await setNotes(
-            notes.map((note) => ({
-              ...note,
-              tags: note.tags.map((t) => (t === tag.name ? values.name : t)),
-            })),
-          );
-        }
-        const updatedTags = tags.map((t) => (t.name === tag.name ? { name: values.name, color: values.color } : t));
-        await setTags(updatedTags);
-        showToast({ title: "Tag Updated" });
-      } else {
-        await setTags([...tags, { name: values.name, color: values.color }]);
-        showToast({ title: "Tag Saved" });
+      const outcome = await submitTagForm(tag, { name: values.name, color: values.color });
+      if (outcome === "taken") {
+        setValidationError("name", "Tag already exists");
+      } else if (outcome === "saved") {
+        pop();
       }
-      pop();
     },
     initialValues: { name: tag?.name ?? "", color: tag?.color ?? getRandomColor().name },
     validation: {
@@ -43,7 +31,7 @@ export default function CreateEditTagForm({ tag }: { tag?: Tag }) {
           return "Tag is required";
         } else if (value.length > 100) {
           return "Tag < 100 chars";
-        } else if (tags.some((t) => t.name.toLocaleLowerCase() === value.toLocaleLowerCase() && t.name !== tag?.name)) {
+        } else if (tagNameTaken(tags, value, tag?.name)) {
           return "Tag already exists";
         }
       },

@@ -47,7 +47,7 @@ The frontmatter and generated H1 stay in the file only — they're stripped back
 | Open Note Externally | `⌘`+`O` | `Ctrl`+`O` |
 | New Note | `⌘`+`N` | `Ctrl`+`N` |
 | Delete Note | `⌃`+`X` | `Ctrl`+`D` |
-| Delete All Notes | `⌃`+`⇧`+`X` | `Ctrl`+`⇧`+`D` |
+| Delete All Notes | `⌃`+`⇧`+`X` | `Ctrl`+`Alt`+`D` |
 | Summarize with AI | `⌘`+`⇧`+`A` | `Ctrl`+`⇧`+`A` |
 | Clear AI Summary | `⌘`+`⌥`+`A` | `Ctrl`+`Alt`+`A` |
 | Apply / Remove Tag | `⌘`+`⇧`+`T` | `Ctrl`+`⇧`+`T` |

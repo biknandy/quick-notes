@@ -11,6 +11,7 @@ import { serializeNoteToMarkdown } from "../src/lib/frontmatter";
 import type { Note } from "../src/lib/types";
 import {
   exportChanges,
+  exportOnce,
   exportPending,
   findNoteFile,
   FolderUnavailableError,
@@ -1053,6 +1054,132 @@ describe("when something is in the way", () => {
       assert.deepEqual(readSyncState(t.env.paths).removals, []);
     });
   }
+});
+
+describe("things in the folder that are not files", () => {
+  test("a folder with the name a note's file would get is left alone, and the note gets the next name", async () => {
+    const t = newFolder();
+    fs.mkdirSync(path.join(t.folder, "Alpha.md"));
+    fs.writeFileSync(path.join(t.folder, "Alpha.md", "inside.md"), "not a note\n");
+    store(t, [simple("Alpha", "one")]);
+
+    assert.deepEqual(await syncFolder(t.env), report({ written: 1, noteCount: 1 }));
+
+    assert.deepEqual(names(t), ["Alpha-2.md", "Alpha.md"]);
+    assert.equal(read(t, "Alpha-2.md"), serializeNoteToMarkdown(byTitle(t, "Alpha")));
+    assert.deepEqual(fs.readdirSync(path.join(t.folder, "Alpha.md")), ["inside.md"]);
+    assert.deepEqual(notesOf(t).length, 1, "nothing is imported from it");
+    assert.deepEqual(t.trashed, []);
+    assert.deepEqual(await syncFolder(t.env), report({ noteCount: 1 }));
+  });
+});
+
+describe("exporting once to a folder of one's choosing", () => {
+  const exportTo = (t: TestFolder, folder: string) => exportOnce({ ...t.env, folder });
+  const otherFolder = (t: TestFolder): string => {
+    const folder = path.join(t.support, "..", "export");
+    fs.mkdirSync(folder);
+    return folder;
+  };
+  const filesIn = (folder: string): string[] => fs.readdirSync(folder).sort();
+
+  test("every note is written, under the names a sync would use", async () => {
+    const t = newFolder();
+    store(t, [
+      simple("Alpha", "one"),
+      simple("What?", "first", { createdAt: "2026-01-01T00:00:00.000Z" }),
+      simple("What", "second"),
+      simple("日本語のメモ", "本文"),
+    ]);
+    const folder = otherFolder(t);
+
+    assert.deepEqual(await exportTo(t, folder), report({ written: 4, noteCount: 4 }));
+
+    assert.deepEqual(filesIn(folder), ["Alpha.md", "What-2.md", "What.md", "日本語のメモ.md"]);
+    assert.equal(fs.readFileSync(path.join(folder, "Alpha.md"), "utf8"), serializeNoteToMarkdown(byTitle(t, "Alpha")));
+    assert.equal(fs.readFileSync(path.join(folder, "What.md"), "utf8"), serializeNoteToMarkdown(byTitle(t, "What?")));
+    // Exporting again finds everything in place
+    assert.deepEqual(await exportTo(t, folder), report({ noteCount: 4 }));
+  });
+
+  test("a file that already says what its note says is left alone; one that differs goes to the Trash first", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one"), simple("Beta", "two")]);
+    const folder = otherFolder(t);
+    const alpha = path.join(folder, "Alpha.md");
+    const beta = path.join(folder, "Beta.md");
+    fs.writeFileSync(alpha, serializeNoteToMarkdown(byTitle(t, "Alpha")));
+    fs.utimesSync(alpha, OLD, OLD);
+    fs.writeFileSync(beta, "something else that was in the way\n");
+
+    assert.deepEqual(await exportTo(t, folder), report({ written: 1, removed: 1, noteCount: 2 }));
+
+    assert.equal(fs.statSync(alpha).mtimeMs, OLD.getTime());
+    assert.equal(fs.readFileSync(beta, "utf8"), serializeNoteToMarkdown(byTitle(t, "Beta")));
+    assert.deepEqual(t.trashed, ["Beta.md"]);
+    assert.equal(trashedContent(t, 0), "something else that was in the way\n");
+  });
+
+  test("...and stays as it is when there is no Trash", async () => {
+    const t = newFolder();
+    store(t, [simple("Beta", "two")]);
+    const folder = otherFolder(t);
+    fs.writeFileSync(path.join(folder, "Beta.md"), "something else that was in the way\n");
+    t.breakTrash(true);
+
+    const result = await exportTo(t, folder);
+
+    assert.equal(result.written, 0);
+    assert.equal(result.problems.length, 1);
+    assert.equal(fs.readFileSync(path.join(folder, "Beta.md"), "utf8"), "something else that was in the way\n");
+  });
+
+  test("files that are not a note's are not touched, whatever they say about themselves", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one")]);
+    const folder = otherFolder(t);
+    const others: Record<string, string> = {
+      "Renamed copy.md": serializeNoteToMarkdown(byTitle(t, "Alpha")),
+      "Journal.md": "---\ntitle: Journal\n---\n\nmine\n",
+      "notes.txt": "not Markdown",
+    };
+    for (const [name, content] of Object.entries(others)) {
+      fs.writeFileSync(path.join(folder, name), content);
+    }
+
+    assert.deepEqual(await exportTo(t, folder), report({ written: 1, noteCount: 1 }));
+
+    assert.deepEqual(filesIn(folder), ["Alpha.md", "Journal.md", "Renamed copy.md", "notes.txt"]);
+    for (const [name, content] of Object.entries(others)) {
+      assert.equal(fs.readFileSync(path.join(folder, name), "utf8"), content);
+    }
+    assert.deepEqual(t.trashed, []);
+    assert.equal(notesOf(t).length, 1);
+  });
+
+  test("what is remembered about the Auto Save folder is not disturbed", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one"), simple("Beta", "two")]);
+    await syncFolder(t.env);
+    // A deletion that is still waiting for the folder
+    forget(t, ["id-Beta"]);
+    const state = fs.readFileSync(t.env.paths.sync, "utf8");
+    const notes = fs.readFileSync(t.env.paths.notes, "utf8");
+    const before = snapshot(t);
+
+    await exportTo(t, otherFolder(t));
+
+    assert.equal(fs.readFileSync(t.env.paths.sync, "utf8"), state);
+    assert.equal(fs.readFileSync(t.env.paths.notes, "utf8"), notes);
+    assert.deepEqual(snapshot(t), before);
+    assert.deepEqual(await syncFolder(t.env), report({ removed: 1, noteCount: 1 }));
+  });
+
+  test("a folder that is not there is reported", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one")]);
+    await assert.rejects(exportTo(t, path.join(t.folder, "missing")), FolderUnavailableError);
+  });
 });
 
 describe("finding a note's file", () => {

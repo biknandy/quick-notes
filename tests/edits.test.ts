@@ -1,0 +1,499 @@
+// The changes the commands make to notes and tags.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addTag,
+  autosaveForm,
+  deleteNotes,
+  deleteTags,
+  importMarkdownFiles,
+  saveForm,
+  setSummary,
+  toggleTag,
+  updateTag,
+  valuesOf,
+} from "../src/lib/edits";
+import type { Collection, FormSaveResult, NoteValues } from "../src/lib/edits";
+import type { Note, Tag } from "../src/lib/types";
+
+const NOW = new Date("2026-12-07T12:00:00.000Z");
+const EARLIER = "2026-05-08T01:02:03.000Z";
+
+const note = (title: string, extra: Partial<Note> = {}): Note => ({
+  id: `id-${title}`,
+  title,
+  body: `Body of ${title}`,
+  tags: [],
+  is_draft: false,
+  createdAt: "2026-05-07T17:00:00.000Z",
+  updatedAt: EARLIER,
+  ...extra,
+});
+
+const collection = (notes: Note[], tags: Tag[] = []): Collection => ({
+  notes: notes.map((item) => ({ ...item, tags: [...item.tags] })),
+  tags: tags.map((tag) => ({ ...tag })),
+});
+
+const ids = () => {
+  let next = 0;
+  return () => `new-${++next}`;
+};
+
+const form = (values: Partial<NoteValues> = {}): NoteValues => ({
+  title: "Title",
+  icon: "Document",
+  body: "",
+  tags: [],
+  ...values,
+});
+
+const savedNote = (result: FormSaveResult): Note => {
+  assert.equal(result.status, "saved");
+  return (result as Extract<FormSaveResult, { status: "saved" }>).note;
+};
+
+describe("saving the note form", () => {
+  test("a new note is added, and it is not a draft", () => {
+    const data = collection([note("Alpha")]);
+    const result = saveForm(data, {
+      values: form({ title: "Beta", body: "text", tags: ["a"], icon: "Star" }),
+      ifChanged: "ask",
+      now: NOW,
+      newId: ids(),
+    });
+    assert.deepEqual(savedNote(result), {
+      id: "new-1",
+      title: "Beta",
+      icon: "Star",
+      body: "text",
+      tags: ["a"],
+      is_draft: false,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    assert.deepEqual(
+      data.notes.map((item) => item.title),
+      ["Alpha", "Beta"],
+    );
+  });
+
+  test("a title another note has is refused and nothing changes", () => {
+    const data = collection([note("Alpha"), note("Beta")]);
+    const before = JSON.stringify(data);
+    assert.deepEqual(saveForm(data, { values: form({ title: "Alpha" }), ifChanged: "ask", now: NOW, newId: ids() }), {
+      status: "title-taken",
+    });
+    assert.deepEqual(
+      saveForm(data, {
+        original: data.notes[1],
+        values: { ...valuesOf(data.notes[1]), title: "Alpha" },
+        ifChanged: "ask",
+        now: NOW,
+        newId: ids(),
+      }),
+      { status: "title-taken" },
+    );
+    assert.equal(JSON.stringify(data), before);
+  });
+
+  test("an edit updates the note in place and keeps what the form does not show", () => {
+    const original = note("Alpha", { summary: "short", pinned: true, is_draft: true, tags: ["a"] });
+    const data = collection([original, note("Beta")]);
+    const result = saveForm(data, {
+      original,
+      values: { title: "Alpha renamed", icon: "Star", body: "new text", tags: ["a", "b"] },
+      ifChanged: "ask",
+      now: NOW,
+      newId: ids(),
+    });
+    assert.deepEqual(savedNote(result), {
+      ...original,
+      title: "Alpha renamed",
+      icon: "Star",
+      body: "new text",
+      tags: ["a", "b"],
+      is_draft: false,
+      updatedAt: NOW.toISOString(),
+    });
+    assert.equal(data.notes.length, 2);
+    assert.equal(data.notes[0], savedNote(result));
+  });
+
+  test("saving without changes still marks the note as saved now, as before", () => {
+    const original = note("Alpha");
+    const data = collection([original]);
+    const saved = savedNote(
+      saveForm(data, { original, values: valuesOf(original), ifChanged: "ask", now: NOW, newId: ids() }),
+    );
+    // The published form wrote its default icon into a note that had none
+    assert.deepEqual(saved, { ...original, icon: "Document", updatedAt: NOW.toISOString() });
+  });
+
+  test("parts changed by something else while the form was open are kept when the form did not touch them", () => {
+    const original = note("Alpha", { tags: ["a"] });
+    const data = collection([original]);
+    // A sync brought in new tags and an AI summary in the meantime
+    data.notes[0].tags = ["a", "from-file"];
+    data.notes[0].summary = "written meanwhile";
+    const saved = savedNote(
+      saveForm(data, {
+        original,
+        values: { ...valuesOf(original), body: "edited in the form" },
+        ifChanged: "ask",
+        now: NOW,
+        newId: ids(),
+      }),
+    );
+    assert.equal(saved.body, "edited in the form");
+    assert.deepEqual(saved.tags, ["a", "from-file"]);
+    assert.equal(saved.summary, "written meanwhile");
+  });
+
+  test("the same part changed on both sides is not saved without asking", () => {
+    const original = note("Alpha");
+    const data = collection([original]);
+    data.notes[0].body = "edited by a sync";
+    const before = JSON.stringify(data);
+    const values = { ...valuesOf(original), body: "edited in the form" };
+
+    assert.deepEqual(saveForm(data, { original, values, ifChanged: "ask", now: NOW, newId: ids() }), {
+      status: "conflict",
+    });
+    assert.equal(JSON.stringify(data), before);
+
+    // Both sides made the same change: nothing to ask
+    data.notes[0].body = "edited in the form";
+    assert.equal(saveForm(data, { original, values, ifChanged: "ask", now: NOW, newId: ids() }).status, "saved");
+  });
+
+  test("overwriting saves the whole form over the note", () => {
+    const original = note("Alpha", { tags: ["a"] });
+    const data = collection([original]);
+    data.notes[0].body = "edited by a sync";
+    data.notes[0].tags = ["a", "from-file"];
+    const saved = savedNote(
+      saveForm(data, {
+        original,
+        values: { ...valuesOf(original), body: "edited in the form" },
+        ifChanged: "overwrite",
+        now: NOW,
+        newId: ids(),
+      }),
+    );
+    assert.equal(saved.id, original.id);
+    assert.equal(saved.body, "edited in the form");
+    assert.deepEqual(saved.tags, ["a"]);
+    assert.equal(data.notes.length, 1);
+  });
+
+  test("saving as a copy keeps both versions", () => {
+    const original = note("Alpha");
+    const data = collection([original]);
+    data.notes[0].body = "edited by a sync";
+    const result = saveForm(data, {
+      original,
+      values: { ...valuesOf(original), body: "edited in the form" },
+      ifChanged: "copy",
+      now: NOW,
+      newId: ids(),
+    });
+    assert.equal(result.status === "saved" && result.copied, true);
+    assert.deepEqual(
+      data.notes.map((item) => [item.id, item.title, item.body]),
+      [
+        ["id-Alpha", "Alpha", "edited by a sync"],
+        ["new-1", "Alpha (1)", "edited in the form"],
+      ],
+    );
+  });
+
+  test("a note that was deleted while its form was open is saved as a new one", () => {
+    const original = note("Alpha");
+    const data = collection([note("Beta")]);
+    const saved = savedNote(
+      saveForm(data, { original, values: valuesOf(original), ifChanged: "ask", now: NOW, newId: ids() }),
+    );
+    assert.equal(saved.id, "new-1");
+    assert.equal(saved.title, "Alpha");
+    assert.equal(data.notes.length, 2);
+  });
+});
+
+describe("closing the note form without saving", () => {
+  const close = (data: Collection, original: Note | undefined, values: NoteValues, asDraft = true) =>
+    autosaveForm(data, { original, values, asDraft, now: NOW, newId: ids() });
+
+  test("a new note with a title is kept as a draft", () => {
+    const data = collection([]);
+    const kept = close(data, undefined, form({ title: "Idea", body: "half a thought", tags: ["a"] }));
+    assert.deepEqual(kept, {
+      id: "new-1",
+      title: "Idea",
+      icon: "Document",
+      body: "half a thought",
+      tags: ["a"],
+      is_draft: true,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    assert.deepEqual(data.notes, [kept]);
+  });
+
+  test("without a title, or with one that is too long, nothing is kept", () => {
+    const data = collection([]);
+    assert.equal(close(data, undefined, form({ title: "", body: "text" })), undefined);
+    assert.equal(close(data, undefined, form({ title: "x".repeat(101) })), undefined);
+    assert.equal(close(data, undefined, form({ title: "x".repeat(100) }))?.title.length, 100);
+    assert.equal(data.notes.length, 1);
+  });
+
+  test("a draft never takes the title of another note", () => {
+    const data = collection([note("Idea"), note("Idea (1)")]);
+    assert.equal(close(data, undefined, form({ title: "Idea" }))?.title, "Idea (2)");
+  });
+
+  test("an existing note that was only looked at is not touched", () => {
+    for (const original of [note("Alpha"), note("Alpha", { icon: "Star" }), note("Alpha", { is_draft: true })]) {
+      const data = collection([original]);
+      assert.equal(close(data, original, valuesOf(original)), undefined);
+      assert.deepEqual(data.notes, [original]);
+    }
+  });
+
+  test("a changed title, text or icon is kept; the note stays a draft or a note as it was", () => {
+    const original = note("Alpha", { tags: ["a"], icon: "Star" });
+    for (const [values, expected] of [
+      [{ title: "Alpha 2" }, { title: "Alpha 2" }],
+      [{ body: "more text" }, { body: "more text" }],
+      [{ icon: "Bolt" }, { icon: "Bolt" }],
+      [
+        { body: "more text", tags: ["a", "b"] },
+        { body: "more text", tags: ["a", "b"] },
+      ],
+    ] as [Partial<NoteValues>, Partial<Note>][]) {
+      const data = collection([original]);
+      const kept = close(data, original, { ...valuesOf(original), ...values });
+      assert.deepEqual(kept, { ...original, ...expected, updatedAt: NOW.toISOString() });
+      assert.deepEqual(data.notes, [kept]);
+    }
+    const draft = note("Draft", { is_draft: true });
+    assert.equal(close(collection([draft]), draft, { ...valuesOf(draft), body: "x" })?.is_draft, true);
+  });
+
+  test("tags alone, or a text that was only emptied, are not kept, as before", () => {
+    const original = note("Alpha", { tags: ["a"] });
+    const data = collection([original]);
+    assert.equal(close(data, original, { ...valuesOf(original), tags: [] }), undefined);
+    assert.equal(close(data, original, { ...valuesOf(original), body: "" }), undefined);
+    // ...but an emptied text is kept along with another change
+    assert.equal(close(data, original, { ...valuesOf(original), title: "Renamed", body: "" })?.body, "");
+  });
+
+  test("a new title that another note has is not taken; the rest is kept", () => {
+    const original = note("Alpha");
+    const data = collection([original, note("Beta")]);
+    const kept = close(data, original, { ...valuesOf(original), title: "Beta", body: "changed" });
+    assert.equal(kept?.title, "Alpha");
+    assert.equal(kept?.body, "changed");
+  });
+
+  test("when all that is left to keep is already in the note, the note is not touched", () => {
+    const original = note("Alpha");
+    // Only the title was changed, to one another note has
+    const taken = collection([original, note("Beta")]);
+    assert.equal(close(taken, original, { ...valuesOf(original), title: "Beta" }), undefined);
+    assert.deepEqual(taken.notes, [original, note("Beta")]);
+    // The same change was made somewhere else in the meantime
+    const same = collection([{ ...original, body: "changed" }]);
+    assert.equal(close(same, original, { ...valuesOf(original), body: "changed" }), undefined);
+    assert.equal(same.notes[0].updatedAt, EARLIER);
+  });
+
+  test("when the note was changed by something else too, both versions are kept", () => {
+    const original = note("Alpha");
+    const data = collection([original]);
+    data.notes[0].body = "edited by a sync";
+    const kept = close(data, original, { ...valuesOf(original), body: "edited in the form" });
+    assert.deepEqual(
+      data.notes.map((item) => [item.title, item.body, item.is_draft]),
+      [
+        ["Alpha", "edited by a sync", false],
+        ["Alpha (1)", "edited in the form", true],
+      ],
+    );
+    assert.equal(kept, data.notes[1]);
+  });
+
+  test("a note that was deleted while its form was open is kept if the form was changed", () => {
+    const original = note("Alpha");
+    const data = collection([]);
+    assert.equal(close(data, original, valuesOf(original), false), undefined);
+    const kept = close(data, original, { ...valuesOf(original), body: "changed" }, false);
+    assert.equal(kept?.id, "new-1");
+    assert.equal(kept?.is_draft, false);
+  });
+});
+
+describe("small edits", () => {
+  test("a tag is added to a note, or removed if it is there; the update time stays", () => {
+    const data = collection([note("Alpha", { tags: ["a"] })]);
+    assert.deepEqual(toggleTag(data, "id-Alpha", "b")?.tags, ["a", "b"]);
+    assert.deepEqual(toggleTag(data, "id-Alpha", "a")?.tags, ["b"]);
+    assert.equal(data.notes[0].updatedAt, EARLIER);
+    assert.equal(toggleTag(data, "missing", "a"), undefined);
+  });
+
+  test("an AI summary is set and cleared without touching anything else", () => {
+    const data = collection([note("Alpha")]);
+    assert.equal(setSummary(data, "id-Alpha", "short")?.summary, "short");
+    assert.deepEqual(setSummary(data, "id-Alpha"), note("Alpha"));
+    assert.equal("summary" in data.notes[0], false);
+    assert.equal(setSummary(data, "missing", "x"), undefined);
+  });
+
+  test("notes are deleted by id", () => {
+    const data = collection([note("Alpha"), note("Beta"), note("Gamma")]);
+    assert.deepEqual(
+      deleteNotes(data, ["id-Alpha", "id-Gamma", "missing"]).map((item) => item.title),
+      ["Alpha", "Gamma"],
+    );
+    assert.deepEqual(
+      data.notes.map((item) => item.title),
+      ["Beta"],
+    );
+  });
+});
+
+describe("tags", () => {
+  const tags: Tag[] = [
+    { name: "work", color: "red" },
+    { name: "home", color: "blue" },
+  ];
+
+  test("a new tag is added unless one with that name exists, whatever its capitals", () => {
+    const data = collection([], tags);
+    assert.equal(addTag(data, { name: "ideas", color: "green" }), "saved");
+    assert.equal(addTag(data, { name: "WORK", color: "green" }), "taken");
+    assert.deepEqual(
+      data.tags.map((tag) => tag.name),
+      ["work", "home", "ideas"],
+    );
+  });
+
+  test("renaming a tag renames it on every note, in the same change", () => {
+    const data = collection([note("Alpha", { tags: ["work", "home"] }), note("Beta", { tags: ["home"] })], tags);
+    assert.equal(updateTag(data, "work", { name: "job", color: "pink" }), "saved");
+    assert.deepEqual(data.tags, [
+      { name: "job", color: "pink" },
+      { name: "home", color: "blue" },
+    ]);
+    assert.deepEqual(
+      data.notes.map((item) => item.tags),
+      [["job", "home"], ["home"]],
+    );
+    assert.equal(data.notes[0].updatedAt, EARLIER);
+  });
+
+  test("a tag can change color or capitals, but not take another tag's name", () => {
+    const data = collection([note("Alpha", { tags: ["work"] })], tags);
+    assert.equal(updateTag(data, "work", { name: "work", color: "green" }), "saved");
+    assert.equal(updateTag(data, "work", { name: "Work", color: "green" }), "saved");
+    assert.equal(updateTag(data, "Work", { name: "HOME", color: "green" }), "taken");
+    assert.equal(updateTag(data, "deleted meanwhile", { name: "x", color: "green" }), "gone");
+    assert.deepEqual(data.notes[0].tags, ["Work"]);
+  });
+
+  test("a note that already carries the new name does not end up with it twice", () => {
+    const data = collection([note("Alpha", { tags: ["work", "job"] })], tags);
+    updateTag(data, "work", { name: "job", color: "red" });
+    assert.deepEqual(data.notes[0].tags, ["job"]);
+  });
+
+  test("deleting tags takes them off every note", () => {
+    const data = collection(
+      [note("Alpha", { tags: ["work", "home", "other"] }), note("Beta", { tags: ["home"] }), note("Gamma")],
+      tags,
+    );
+    deleteTags(data, ["home"]);
+    assert.deepEqual(data.tags, [{ name: "work", color: "red" }]);
+    assert.deepEqual(
+      data.notes.map((item) => item.tags),
+      [["work", "other"], [], []],
+    );
+    // Deleting all tags leaves a tag that was never in the list where it is, as before
+    deleteTags(
+      data,
+      data.tags.map((tag) => tag.name),
+    );
+    assert.deepEqual(data.tags, []);
+    assert.deepEqual(data.notes[0].tags, ["other"]);
+  });
+});
+
+describe("importing Markdown files", () => {
+  const options = () => ({ now: NOW, newId: ids(), tagColor: () => "purple" });
+  const BIRTH = new Date("2026-03-04T05:06:07.000Z");
+
+  test("a file becomes a note named after the file", () => {
+    const data = collection([]);
+    const content =
+      '---\ntitle: "Another title"\ndate: 2026-01-02 03:04:05\nicon: "Star"\ntags: ["a", "b"]\n---\n\ntext\n';
+    const [imported] = importMarkdownFiles(data, [{ name: "From disk", content, createdAt: BIRTH }], options());
+    assert.deepEqual(imported, {
+      id: "new-1",
+      title: "From disk",
+      icon: "Star",
+      body: "text",
+      tags: ["a", "b"],
+      is_draft: false,
+      createdAt: new Date("2026-01-02T03:04:05").toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    assert.deepEqual(data.notes, [imported]);
+    assert.deepEqual(data.tags, [
+      { name: "a", color: "purple" },
+      { name: "b", color: "purple" },
+    ]);
+  });
+
+  test("a plain file gets the default icon and the time the file was created", () => {
+    const data = collection([]);
+    const [imported] = importMarkdownFiles(
+      data,
+      [{ name: "Plain", content: "just text", createdAt: BIRTH }],
+      options(),
+    );
+    assert.equal(imported.icon, "Document");
+    assert.equal(imported.body, "just text");
+    assert.equal(imported.createdAt, BIRTH.toISOString());
+    const [undated] = importMarkdownFiles(data, [{ name: "Undated", content: "x" }], options());
+    assert.equal(undated.createdAt, NOW.toISOString());
+  });
+
+  test("titles and creation times stay unique, among the files and against the notes", () => {
+    const data = collection([note("Idea", { createdAt: BIRTH.toISOString() })], [{ name: "a", color: "red" }]);
+    const imported = importMarkdownFiles(
+      data,
+      [
+        { name: "Idea", content: "one", createdAt: BIRTH },
+        { name: "Idea", content: "---\ntags: [a, new]\n---\ntwo", createdAt: BIRTH },
+        { name: "  ", content: "# From the heading\n\nthree", createdAt: BIRTH },
+        { name: "", content: "four", createdAt: BIRTH },
+      ],
+      options(),
+    );
+    assert.deepEqual(
+      imported.map((item) => item.title),
+      ["Idea (1)", "Idea (2)", "From the heading", "Untitled note"],
+    );
+    const times = data.notes.map((item) => item.createdAt);
+    assert.equal(new Set(times).size, times.length);
+    assert.equal(new Set(data.notes.map((item) => item.id)).size, 5);
+    // Only the tag that was not known yet is added
+    assert.deepEqual(data.tags, [
+      { name: "a", color: "red" },
+      { name: "new", color: "purple" },
+    ]);
+  });
+});

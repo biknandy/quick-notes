@@ -929,3 +929,52 @@ describe("runs that were cut short", () => {
     );
   });
 });
+
+describe("things that are not files", () => {
+  test("a folder that has a note's name is not the note's file, and its name is not given out", () => {
+    const a = note("Alpha");
+    const b = note("Beta");
+    const fb = fileOf(b);
+    const result = plan({
+      notes: [a, b],
+      files: [{ name: "Alpha.md", notAFile: true }, { name: "Gamma.md", notAFile: true }, fb],
+      state: stateOf({ [b.id]: recordOf(b, fb) }),
+    });
+    assert.deepEqual(
+      result.writes.map((write) => [write.noteId, write.file, write.expectHash]),
+      [[a.id, "Alpha-2.md", undefined]],
+    );
+    assert.deepEqual(result.imports, []);
+    assert.deepEqual(result.removals, []);
+    assert.deepEqual(result.blocked, []);
+  });
+
+  test("a note whose file was replaced by a folder is written under another name", () => {
+    const a = note("Alpha");
+    const fa = fileOf(a);
+    const result = plan({
+      notes: [a],
+      files: [{ name: "Alpha.md", notAFile: true }],
+      state: stateOf({ [a.id]: recordOf(a, fa) }),
+    });
+    assert.deepEqual(
+      result.writes.map((write) => [write.file, write.remove]),
+      [["Alpha-2.md", undefined]],
+    );
+    assert.deepEqual(result.removals, []);
+  });
+
+  test("a folder named like the file of a deleted note is not sent to the Trash", () => {
+    const a = note("Alpha");
+    const fa = fileOf(a);
+    const removal: PendingRemoval = { file: "Alpha.md", fileHash: hashText(fa.content ?? "") };
+    const result = plan({
+      notes: [],
+      files: [{ name: "Alpha.md", notAFile: true }],
+      state: stateOf({}, [removal]),
+      deleted: [{ title: "Alpha", file: "Alpha.md" }],
+    });
+    assert.deepEqual(result.removals, []);
+    assert.deepEqual(result.imports, []);
+  });
+});

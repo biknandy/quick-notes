@@ -6,7 +6,7 @@ The tests run on Node's built-in test runner and type stripping, so they need no
 npm test
 ```
 
-`setup.mjs` lets a test import the extension's TypeScript sources directly and swaps `@raycast/api` for the stand-in in `mocks/`, because the real one only works inside Raycast. Everything under `src/lib` and `src/storage` is written to run without Raycast and is covered here; the React components are not.
+`setup.mjs` lets a test import the extension's TypeScript sources directly and swaps `@raycast/api` for the stand-in in `mocks/`, because the real one only works inside Raycast. Everything under `src/lib` and `src/storage` is written to run without Raycast. What the commands do when an action is taken lives in `src/services` and is tested against the stand-in, which records the toasts and alerts a command asks for. The React components only tie those together and are not rendered here.
 
 ## Recorded behavior
 
