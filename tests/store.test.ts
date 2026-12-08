@@ -292,6 +292,34 @@ describe("backups", () => {
     assert.deepEqual(fs.readdirSync(paths.backups).sort(), ["2026-12-07", "2026-12-07T10-00-00-before-delete-all"]);
   });
 
+  test("a change that counts on its backup is not saved when the backup cannot be written", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    const before = fs.readFileSync(paths.notes, "utf8");
+    fs.writeFileSync(paths.backups, "a file where the backups folder should be");
+
+    assert.throws(
+      () =>
+        transact(paths, (draft) => void (draft.notes.length = 0), {
+          now: day(7),
+          backupLabel: "before-delete-all",
+          backupRequired: true,
+        }),
+      /A backup could not be saved first, so nothing was changed/,
+    );
+    assert.equal(fs.readFileSync(paths.notes, "utf8"), before);
+
+    // Once it can be written, the change goes through and the backup is there, once
+    fs.rmSync(paths.backups);
+    transact(paths, (draft) => void (draft.notes.length = 0), {
+      now: day(7),
+      backupLabel: "before-delete-all",
+      backupRequired: true,
+    });
+    assert.deepEqual(readStore(paths).notes, []);
+    assert.deepEqual(fs.readdirSync(paths.backups).sort(), ["2026-12-07", "2026-12-07T09-00-00-before-delete-all"]);
+    assert.equal(listBackups(paths).find((backup) => backup.label === "before-delete-all")?.noteCount, 1);
+  });
+
   test("only the newest seven daily backups are kept", () => {
     const paths = newStore(JSON.stringify([note("a")]));
     for (let d = 1; d <= 10; d++) {

@@ -355,6 +355,22 @@ describe("deleting notes", () => {
     assert.equal(kept?.noteCount, 3);
   });
 
+  test("delete all deletes nothing when the backup it promises cannot be saved", async () => {
+    seed([note("Alpha"), note("Beta")]);
+    await catchUp();
+    fs.writeFileSync(dataPaths().backups, "a file where the backups folder should be");
+    alertAnswers.push(true);
+
+    await deleteAllNotes();
+    await settle();
+
+    assert.deepEqual(titles(), ["Alpha", "Beta"]);
+    assert.deepEqual(files(), ["Alpha.md", "Beta.md"]);
+    assert.deepEqual(trashed, []);
+    assert.deepEqual([toasts[0].style, toasts[0].title], ["failure", "Notes Not Deleted"]);
+    assert.match(toasts[0].message ?? "", /A backup could not be saved first, so nothing was changed/);
+  });
+
   test("delete all does not even ask when there are no notes", async () => {
     await deleteAllNotes();
     assert.deepEqual(alerts, []);
@@ -403,6 +419,14 @@ describe("small note actions", () => {
     assert.match(ai.prompts[0], /^Summarize the note here: Body of Alpha\. Be concise and informative\./);
     assert.deepEqual(shown(), [["success", "AI summary generated", ""]]);
     assert.equal(fs.statSync(path.join(folder, "Alpha.md")).mtimeMs, fileTime, "a summary is not in the file");
+  });
+
+  test("a note with no text is not summarized: there is nothing to ask the AI", async () => {
+    seed([note("Empty", { body: " \n" })]);
+    await summarizeNote(stored("Empty"));
+    assert.deepEqual(ai.prompts, []);
+    assert.equal("summary" in stored("Empty"), false);
+    assert.deepEqual(shown(), [["failure", "Nothing to Summarize", "Write something in the note first"]]);
   });
 
   test("a summary that fails says so and leaves the note as it was", async () => {
@@ -597,6 +621,8 @@ describe("AI suggestions for a note", () => {
     ai.fails = true;
     await suggestTitle(stored("Alpha"));
 
+    await suggestTitle(note("Gone"));
+
     assert.deepEqual(alerts, []);
     assert.deepEqual(shown(), [
       ["failure", "Nothing to Go By", "Write something in the note first"],
@@ -604,8 +630,9 @@ describe("AI suggestions for a note", () => {
       ["failure", "No New Title Suggested", undefined],
       ["failure", "Title Already Used", 'Another note is called "Beta"'],
       ["failure", "Failed to Suggest a Title", "Please try again"],
+      ["failure", "Note Not Found", "It was deleted meanwhile"],
     ]);
-    assert.equal(ai.prompts.length, 4, "a note with no text is not asked about");
+    assert.equal(ai.prompts.length, 4, "a note that is gone or has no text is not asked about");
     assert.deepEqual(notes(), [note("Empty", { body: "" }), note("Alpha"), note("Beta")]);
   });
 
@@ -1077,6 +1104,18 @@ describe("Restore Backup in View Notes", () => {
     assert.equal(file("Alpha.md"), serializeNoteToMarkdown(stored("Alpha")));
     assert.deepEqual(readStore(dataPaths()).tags, [{ name: "work", color: "red" }]);
     assert.deepEqual(trashed, []);
+  });
+
+  test("a restore that fails says so, and is not taken for one that worked", async () => {
+    await editedSinceTheBackup();
+    const [backup] = backups();
+    fs.rmSync(path.join(dataPaths().backups, backup.name), { recursive: true });
+    alertAnswers.push(true);
+
+    assert.equal(await restoreOverNotes(backup), false);
+
+    assert.deepEqual(titles(), ["Alpha", "Beta"]);
+    assert.deepEqual([toasts[0].style, toasts[0].title], ["failure", "Backup Not Restored"]);
   });
 
   test("each kind of backup is named for what it was taken for", () => {

@@ -20,6 +20,7 @@
 - Fix AI summaries not being saved for notes created in the same session
 - Fix the search text being dropped when notes change or a tag is picked, and notes with tags missing from the tag list not showing when sorting by tags
 - Fix opening and closing a note without changes marking it as updated
+- Fix `Summarize with AI` asking the AI about a note that has no text
 - Fix the `Delete All Notes` shortcut for Windows in `README.md`
 - Add tests, run with `npm test`
 

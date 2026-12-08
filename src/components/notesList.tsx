@@ -1,7 +1,7 @@
 import { Icon, List } from "@raycast/api";
 import { useCachedState } from "@raycast/utils";
 import { format } from "date-fns";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../hooks/useStore";
 import { DATE_FORMAT, detailMarkdown, filterNotes, groupNotes, sortNotes, sortTitles } from "../lib/listing";
 import type { Sort } from "../lib/listing";
@@ -95,8 +95,19 @@ export default function NotesList({
 
   const [searchText, setSearchText] = useState(sText ?? "");
   const [searchTag, setSearchTag] = useState(sTag ?? "");
-  // Asked of the list only until it has selected the note; from then on the selection is the user's
-  const [selecting, setSelecting] = useState(selectedNoteId);
+  // A quicklink asks for a note to be selected. The list is asked for it only if the note is
+  // there, and only until it is selected or a moment has passed: from then on the selection
+  // is the user's, whatever redraws the list.
+  const [selecting, setSelecting] = useState(() =>
+    notes.some((note) => note.id === selectedNoteId) ? selectedNoteId : undefined,
+  );
+  useEffect(() => {
+    if (!selecting) {
+      return;
+    }
+    const timer = setTimeout(() => setSelecting(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [selecting]);
 
   // What is listed follows from the notes, the search, the tag and the sort order
   const sections = useMemo(() => {

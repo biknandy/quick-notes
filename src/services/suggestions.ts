@@ -10,8 +10,7 @@ import { change, getStore, refreshStore } from "./store";
 
 const NOTHING_TO_GO_BY = "Write something in the note first";
 
-/** The note as it is stored right now, which can be newer than the one a view was opened with. */
-const latest = (note: Note): Note => refreshStore().notes.find((stored) => stored.id === note.id) ?? note;
+const GONE = { title: "Note Not Found", message: "It was deleted meanwhile" };
 
 /** Asks Raycast AI which tags fit the note with this id. Gives the ones the note does not have yet. */
 export const suggestTags = async (noteId: string): Promise<string[]> => {
@@ -50,10 +49,15 @@ export const suggestTitle = async (note: Note): Promise<void> => {
     toast.message = message;
   };
 
-  let stored: Note;
+  let stored: Note | undefined;
   let title: string;
   try {
-    stored = latest(note);
+    // The note as it is stored right now, which can be newer than the one the list showed
+    stored = refreshStore().notes.find((candidate) => candidate.id === note.id);
+    if (!stored) {
+      fail(GONE.title, GONE.message);
+      return;
+    }
     if (nothingToGoBy(stored)) {
       fail("Nothing to Go By", NOTHING_TO_GO_BY);
       return;
@@ -90,7 +94,7 @@ export const suggestTitle = async (note: Note): Promise<void> => {
       // Another note took the title while the question was open
       await showToast({ style: Toast.Style.Failure, title: "Title Already Used", message: takenBy });
     } else if (result === "gone") {
-      await showToast({ style: Toast.Style.Failure, title: "Note Not Found", message: "It was deleted meanwhile" });
+      await showToast({ style: Toast.Style.Failure, ...GONE });
     } else {
       await showToast({ style: Toast.Style.Success, title: "Note Renamed", message: (await folder) ?? title });
     }

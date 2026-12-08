@@ -123,8 +123,9 @@ export const deleteAllNotes = async (): Promise<void> => {
           draft,
           draft.notes.map((note) => note.id),
         ),
-      // A copy of everything is kept aside first, apart from the daily one
-      { backupLabel: "before-delete-all" },
+      // A copy of everything is kept aside first, apart from the daily one. The user was
+      // told so, which is why nothing is deleted when that copy cannot be written.
+      { backupLabel: "before-delete-all", backupRequired: true },
     );
     await showToast({ style: Toast.Style.Success, title: "Deleted All Notes", message: await folder });
   } catch (error) {
@@ -217,6 +218,15 @@ const SUMMARY_SAVE_INTERVAL = 500;
 
 /** Asks Raycast AI for a summary and shows it at the top of the note while it is written. */
 export const summarizeNote = async (note: Note): Promise<void> => {
+  if (note.body.trim() === "") {
+    // Without a text the AI would be asked nothing, and answer with something made up
+    await showToast({
+      style: Toast.Style.Failure,
+      title: "Nothing to Summarize",
+      message: "Write something in the note first",
+    });
+    return;
+  }
   const toast = await showToast({
     title: "Generating AI summary…",
     message: "Please wait",
@@ -232,9 +242,7 @@ export const summarizeNote = async (note: Note): Promise<void> => {
     };
 
     const answer = AI.ask(
-      note.body
-        ? `Summarize the note here: ${note.body}. Be concise and informative. Avoid any conversational tone and DO NOT include the original text in the summary. The output will be displayed at the top of the note. Do NOT put any headings or titles in the summary, including something like "summary:".`
-        : "",
+      `Summarize the note here: ${note.body}. Be concise and informative. Avoid any conversational tone and DO NOT include the original text in the summary. The output will be displayed at the top of the note. Do NOT put any headings or titles in the summary, including something like "summary:".`,
     );
     answer.on("data", (chunk) => {
       summary += chunk;

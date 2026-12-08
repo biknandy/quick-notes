@@ -269,7 +269,7 @@ const pruneBackups = (paths: StorePaths, now: Date): void => {
 /**
  * Copies the data files aside before they are changed: once a day, once before this version
  * first changes notes written by an older one, and whenever a caller asks with a label.
- * A failed backup never blocks a save.
+ * A failed backup never blocks a save, except the labelled one of a change that counts on it.
  */
 const backUp = (
   paths: StorePaths,
@@ -277,10 +277,20 @@ const backUp = (
   tagsFile: FileRead,
   now: Date,
   label: string | undefined,
+  required: boolean,
 ): void => {
+  const notesText = rawText(notesFile);
+  const tagsText = rawText(tagsFile);
+  if (label && required) {
+    try {
+      writeBackup(paths, `${timeStamp(now)}-${label}`, notesText, tagsText);
+    } catch (error) {
+      throw new Error(
+        `A backup could not be saved first, so nothing was changed (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+  }
   try {
-    const notesText = rawText(notesFile);
-    const tagsText = rawText(tagsFile);
     const writtenByOlderVersion =
       notesFile.state === "ok" &&
       Array.isArray(notesFile.value) &&
@@ -293,7 +303,7 @@ const backUp = (
     if (isFirstChangeToday) {
       writeBackup(paths, today, notesText, tagsText);
     }
-    if (label) {
+    if (label && !required) {
       writeBackup(paths, `${timeStamp(now)}-${label}`, notesText, tagsText);
     }
     if (isFirstChangeToday || label) {
@@ -329,6 +339,8 @@ export interface Draft {
 export interface TransactOptions {
   /** Take an extra backup named after this before saving, e.g. ahead of deleting everything. */
   backupLabel?: string;
+  /** The change is not saved unless that backup could be written: for a change that tells the user there is one. */
+  backupRequired?: boolean;
   now?: Date;
 }
 
@@ -378,7 +390,14 @@ export const transact = <T>(paths: StorePaths, fn: (draft: Draft) => T, options:
       }
 
       if (changed.notes || changed.tags) {
-        backUp(paths, files.notes, files.tags, options.now ?? new Date(), options.backupLabel);
+        backUp(
+          paths,
+          files.notes,
+          files.tags,
+          options.now ?? new Date(),
+          options.backupLabel,
+          options.backupRequired === true,
+        );
       }
       if (changed.notes) {
         writeFileAtomic(paths.notes, after.notes);

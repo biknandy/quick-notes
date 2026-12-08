@@ -26,16 +26,21 @@ export const backupKind = (backup: BackupInfo): string => {
   }
 };
 
-/** Puts a backup back in place of the notes. What it replaces is kept aside, not deleted. */
-export const restoreFromBackup = async (backup: BackupInfo): Promise<void> => {
+/**
+ * Puts a backup back in place of the notes. What it replaces is kept aside, not deleted.
+ * Resolves to whether the backup was put back.
+ */
+export const restoreFromBackup = async (backup: BackupInfo): Promise<boolean> => {
   try {
     restoreBackup(dataPaths(), backup.name);
     const { notes } = refreshStore();
     // The Markdown files follow, as after any other change
     catchUp().catch(() => undefined);
     await showToast({ style: Toast.Style.Success, title: "Backup Restored", message: plural(notes.length, "note") });
+    return true;
   } catch (error) {
     await showFailure("Backup Not Restored", error);
+    return false;
   }
 };
 
@@ -52,11 +57,7 @@ export const restoreOverNotes = async (backup: BackupInfo): Promise<boolean> => 
       "What you have now is backed up first, so you can go back.",
     primaryAction: { title: "Restore" },
   });
-  if (!confirmed) {
-    return false;
-  }
-  await restoreFromBackup(backup);
-  return true;
+  return confirmed ? restoreFromBackup(backup) : false;
 };
 
 /** Sets the unreadable notes file aside and starts again with an empty list. */
