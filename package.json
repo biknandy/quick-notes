@@ -195,22 +195,19 @@
     }
   ],
   "dependencies": {
-    "@raycast/api": "^2.1.0",
-    "@raycast/utils": "^2.3.0",
+    "@raycast/api": "^2.16.1",
+    "@raycast/utils": "^2.3.3",
     "date-fns": "^4.4.0",
-    "jotai": "^2.20.3",
-    "lodash": "^4.18.1",
-    "marked": "^18.0.11",
-    "slugify": "^1.6.9",
+    "marked": "^18.4.0",
+    "slugify": "1.6.9",
     "striptags": "^3.2.0"
   },
   "devDependencies": {
     "@raycast/eslint-config": "^2.2.0",
-    "@types/lodash": "^4.17.25",
-    "@types/node": "26.4.0",
-    "@types/react": "19.2.18",
-    "eslint": "^10.9.1",
-    "prettier": "^3.9.6",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
     "typescript": "^6.0.3"
   },
   "scripts": {
