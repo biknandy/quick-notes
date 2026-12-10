@@ -75,11 +75,16 @@ describe("the first lines of a note", () => {
       firstLines("Tom &amp; Jerry &lt;3 &quot;cheese&quot; &#39;now&#39; &#x2713;&nbsp;done"),
       "Tom & Jerry <3 \"cheese\" 'now' ✓ done",
     );
-    assert.equal(
-      firstLines("AT&T, R&D; and &unknown; stay, like &#0; and &#xD800;"),
-      "AT&T, R&D; and &unknown; stay, like &#0; and &#xD800;",
-    );
+    assert.equal(firstLines("AT&T, R&D; and &unknown; stay"), "AT&T, R&D; and &unknown; stay");
     assert.equal(firstLines("`&amp;` in code stays"), "&amp; in code stays");
+  });
+
+  // The same with every version of the Markdown parser: newer ones read numbered
+  // references themselves, older ones leave them to this code
+  test("a numbered reference that is no character reads as the replacement character", () => {
+    assert.equal(firstLines("Not characters: &#0; &#xD800; &#x110000;"), "Not characters: \uFFFD \uFFFD \uFFFD");
+    assert.equal(firstLines("Too long to be one: &#12345678;"), "Too long to be one: &#12345678;");
+    assert.equal(firstLines("AT&T &#38; R&D &#38;lt; &#x26;amp;"), "AT&T & R&D &lt; &amp;");
   });
 
   test("a bullet says nothing, a number says which step, a checkbox says whether it is done", () => {

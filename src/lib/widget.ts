@@ -42,16 +42,21 @@ interface Part {
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
-// The character references people type or paste; any other stays as it was written
+// The character references people type or paste. A name that is not known stays as it was
+// written. A number that is no character reads as the replacement character, which is how
+// Markdown shows it, and what newer versions of the parser hand over already.
 const decode = (text: string): string =>
-  text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (reference, decimal?: string, hex?: string, name?: string) => {
-    if (name) {
-      return NAMED[name.toLowerCase()] ?? reference;
-    }
-    const code = decimal ? Number.parseInt(decimal, 10) : Number.parseInt(hex as string, 16);
-    const isCharacter = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
-    return isCharacter ? String.fromCodePoint(code) : reference;
-  });
+  text.replace(
+    /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi,
+    (reference, decimal?: string, hex?: string, name?: string) => {
+      if (name) {
+        return NAMED[name.toLowerCase()] ?? reference;
+      }
+      const code = decimal ? Number.parseInt(decimal, 10) : Number.parseInt(hex as string, 16);
+      const isCharacter = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+      return isCharacter ? String.fromCodePoint(code) : "\uFFFD";
+    },
+  );
 
 // The text of a line's parts as it reads once rendered: no emphasis marks, a link's text
 // instead of its address, a picture's description instead of the picture
