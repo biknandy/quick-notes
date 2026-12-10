@@ -18,6 +18,7 @@ Create simple markdown notes in Raycast stored locally. No integrations required
 - Summarize a note, or get tag and title suggestions, using AI (Raycast Pro)
 - Automatic backups that you can restore from `View Notes`
 - Quicklinks that open `View Notes` with a note selected
+- A widget for Raycast's root search with your pinned and most recent notes and their first lines
 
 If you'd like, you can export or auto-sync your notes as markdown to a directory to use in a 3rd-party app like Obsidian, VS Code, or Notion. This is **completely optional** though and notes will still save locally.
 
@@ -45,6 +46,24 @@ With Raycast AI (Raycast Pro), mention the extension and ask in your own words:
 There is no tool that deletes all notes. What the AI changes is saved the same way as what you change yourself: it is written to your folder and covered by the [backups](#backups).
 
 A single note can be mentioned too: type `@` in AI Chat and pick the note, and it is sent along with your message.
+
+## Widget
+
+Raycast can show widgets at the top of its root search. Add `Quick Notes` from `Manage Widgets` to keep your notes in view without opening a command.
+
+- **Cards** (the default) show each note's icon and title above its first lines. At the narrowest size the card holds one note, so a pinned note sits there like a sticky note; wider cards hold up to four at a time.
+- **List** shows one line per note: its title, then as much of its first lines as fits.
+
+Pinned notes come first, then the most recently updated. A card shows as many notes as fit its size and pages through the rest, up to 12. A note's icon takes the color of its first tag, a pin marks pinned notes, and drafts say `Draft`. The first lines are shown as plain text, without Markdown syntax; checklist items keep their boxes.
+
+| Setting | Choices |
+| --- | --- |
+| Notes to Show | `Pinned Notes, Then Most Recent` (default), `Pinned Notes Only`, `Most Recent Notes` |
+| Layout | `Cards` (default), `List` |
+
+Click a note to open `View Notes` with that note selected. With the card selected, Enter opens `View Notes` (or the note itself when the card shows a single one), and the action panel has `Create Note` and `Copy Note`.
+
+The widget only reads your notes; it never changes, syncs or deletes anything. It does show note text whenever Raycast opens, so if some notes shouldn't be seen over your shoulder, choose `Pinned Notes Only` and pin the ones that can be.
 
 ## Markdown Files
 

@@ -85,6 +85,55 @@
       "interval": "10m"
     }
   ],
+  "widgets": [
+    {
+      "name": "notes",
+      "title": "Quick Notes",
+      "description": "Your pinned and most recent notes, each with its first lines.",
+      "preferences": [
+        {
+          "name": "show",
+          "title": "Notes to Show",
+          "description": "Which notes appear on the widget.",
+          "type": "dropdown",
+          "required": false,
+          "default": "pinned-then-recent",
+          "data": [
+            {
+              "title": "Pinned Notes, Then Most Recent",
+              "value": "pinned-then-recent"
+            },
+            {
+              "title": "Pinned Notes Only",
+              "value": "pinned"
+            },
+            {
+              "title": "Most Recent Notes",
+              "value": "recent"
+            }
+          ]
+        },
+        {
+          "name": "layout",
+          "title": "Layout",
+          "description": "Cards show the first lines of each note. The list fits more notes, one line each.",
+          "type": "dropdown",
+          "required": false,
+          "default": "cards",
+          "data": [
+            {
+              "title": "Cards",
+              "value": "cards"
+            },
+            {
+              "title": "List",
+              "value": "list"
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "tools": [
     {
       "name": "search-notes",

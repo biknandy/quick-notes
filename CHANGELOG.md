@@ -1,9 +1,10 @@
 # Quick Notes Changelog
 
-## [AI Tools, Safer Sync and Notes Upgrades] - {PR_MERGE_DATE}
+## [AI Tools, Widget, Safer Sync and Notes Upgrades] - {PR_MERGE_DATE}
 
 - Raycast AI can work with your notes: `@quick-notes` searches, reads, creates, appends to, updates, tags and deletes notes, and asks before it changes or deletes anything that exists
 - Mention a single note in AI Chat with `@`
+- Add a `Quick Notes` widget for the top of the root search: your pinned and most recent notes with their first lines, as cards or as a list
 - New actions in `View Notes`: `Pin Note`, `Duplicate Note`, `Show Full Note`, `Create Quicklink to Note`, `Sync Now`, `Restore Backup…`, `Suggest Tags with AI` and `Suggest Title with AI`
 - Click a tag in the info panel to filter the list by it
 - Notes and tags are backed up before the first change of each day and before `Delete All Notes`, and a backup can be restored from `View Notes`
