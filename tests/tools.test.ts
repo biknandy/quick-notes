@@ -365,6 +365,30 @@ describe("update-note", () => {
     assert.deepEqual(updated.changed, ["title", "text"]);
   });
 
+  test("a title that was passed is asked about even when the note is called that right now", async () => {
+    await seed([note("Alpha")]);
+    assert.deepEqual(await confirmUpdate({ id: "id-Alpha", title: "Alpha", addTags: ["work"] }), {
+      style: "regular",
+      message: "Rename this note?",
+      info: [
+        { name: "Note", value: "Alpha" },
+        { name: "New Title", value: "Alpha" },
+        { name: "New Text", value: undefined },
+        { name: "Tags Added", value: "work" },
+        { name: "Tags Removed", value: undefined },
+      ],
+    });
+    assert.notEqual(await confirmUpdate({ id: "id-Alpha", title: "  Alpha " }), undefined);
+
+    // Why: the note is renamed before the answer is in, and the tool then gives it the title it was passed
+    transact(dataPaths(), (draft) => {
+      draft.notes[0].title = "Renamed in the meantime";
+    });
+    const updated = await updateNote({ id: "id-Alpha", title: "Alpha" });
+    assert.deepEqual(updated.changed, ["title"]);
+    assert.equal(updated.note.title, "Alpha");
+  });
+
   test("renaming moves the Markdown file along", async () => {
     await seed([note("Alpha")]);
     const updated = await updateNote({ id: "id-Alpha", title: "Beta", body: "All new" });
