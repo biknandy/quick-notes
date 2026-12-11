@@ -18,7 +18,7 @@ Create simple markdown notes in Raycast stored locally. No integrations required
 - Summarize a note, or get tag and title suggestions, using AI (Raycast Pro)
 - Automatic backups that you can restore from `View Notes`
 - Quicklinks that open `View Notes` with a note selected
-- A widget for Raycast's root search with your pinned and most recent notes and their first lines
+- Two widgets for Raycast's root search: your pinned and most recent notes as a list, or as cards with their first lines
 
 If you'd like, you can export or auto-sync your notes as markdown to a directory to use in a 3rd-party app like Obsidian, VS Code, or Notion. This is **completely optional** though and notes will still save locally.
 
@@ -47,23 +47,20 @@ There is no tool that deletes all notes. What the AI changes is saved the same w
 
 A single note can be mentioned too: type `@` in AI Chat and pick the note, and it is sent along with your message.
 
-## Widget
+## Widgets
 
-Raycast can show widgets at the top of its root search. Add `Quick Notes` from `Manage Widgets` to keep your notes in view without opening a command.
+Raycast can show widgets at the top of its root search. Quick Notes has two; add either or both from `Manage Widgets` to keep your notes in view without opening a command.
 
-- **Cards** (the default) show each note's icon and title above its first lines. At the narrowest size the card holds one note, so a pinned note sits there like a sticky note; wider cards hold up to four at a time.
-- **List** shows one line per note: its title, then as much of its first lines as fits.
+- **Quick Notes** lists one note per line, its icon and title, the way Raycast's own Notes widget does: three notes at the narrowest sizes, six from half width and nine from three-quarters width.
+- **Note Cards** shows each note's icon and title above its first lines. At the narrowest size it holds one note, so a pinned note sits there like a sticky note; wider cards hold up to four at a time. The first lines are shown as plain text, without Markdown syntax; checklist items keep their boxes.
 
-Pinned notes come first, then the most recently updated. A card shows as many notes as fit its size and pages through the rest, up to 12. A note's icon takes the color of its first tag, a pin marks pinned notes, and drafts say `Draft`. The first lines are shown as plain text, without Markdown syntax; checklist items keep their boxes.
+Pinned notes come first, then the most recently updated. A widget shows as many notes as fit its size and pages through the rest, up to 12. A note's icon takes the color of its first tag, a pin marks pinned notes and a pencil marks drafts.
 
-| Setting | Choices |
-| --- | --- |
-| Notes to Show | `Pinned Notes, Then Most Recent` (default), `Pinned Notes Only`, `Most Recent Notes` |
-| Layout | `Cards` (default), `List` |
+Each widget has its own `Notes to Show` setting: `Pinned Notes, Then Most Recent` (default), `Pinned Notes Only` or `Most Recent Notes`. The list can show your recent notes while the cards show only the pinned ones, for example.
 
-Click a note to open `View Notes` with that note selected. With the card selected, Enter opens `View Notes` (or the note itself when the card shows a single one), and the action panel has `Create Note` and `Copy Note`.
+Click a note to open `View Notes` with that note selected. With a widget selected, Enter opens `View Notes` (or the note itself when the widget shows a single one), and the action panel has `Create Note` and `Copy Note`.
 
-The widget only reads your notes; it never changes, syncs or deletes anything. It does show note text whenever Raycast opens, so if some notes shouldn't be seen over your shoulder, choose `Pinned Notes Only` and pin the ones that can be.
+The widgets only read your notes; they never change, sync or delete anything. They do show your notes' titles whenever Raycast opens, and `Note Cards` their first lines too, so if some notes shouldn't be seen over your shoulder, choose `Pinned Notes Only` and pin the ones that can be.
 
 ## Markdown Files
 

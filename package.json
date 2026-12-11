@@ -89,7 +89,7 @@
     {
       "name": "notes",
       "title": "Quick Notes",
-      "description": "Your pinned and most recent notes, each with its first lines.",
+      "description": "Your pinned and most recent notes, one per line.",
       "preferences": [
         {
           "name": "show",
@@ -112,22 +112,33 @@
               "value": "recent"
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "note-cards",
+      "title": "Note Cards",
+      "description": "Your pinned and most recent notes as cards, each with its first lines.",
+      "preferences": [
         {
-          "name": "layout",
-          "title": "Layout",
-          "description": "Cards show the first lines of each note. The list fits more notes, one line each.",
+          "name": "show",
+          "title": "Notes to Show",
+          "description": "Which notes appear on the widget.",
           "type": "dropdown",
           "required": false,
-          "default": "cards",
+          "default": "pinned-then-recent",
           "data": [
             {
-              "title": "Cards",
-              "value": "cards"
+              "title": "Pinned Notes, Then Most Recent",
+              "value": "pinned-then-recent"
             },
             {
-              "title": "List",
-              "value": "list"
+              "title": "Pinned Notes Only",
+              "value": "pinned"
+            },
+            {
+              "title": "Most Recent Notes",
+              "value": "recent"
             }
           ]
         }

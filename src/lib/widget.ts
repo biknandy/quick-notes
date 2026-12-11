@@ -1,5 +1,5 @@
-// What the Quick Notes widget shows in Root Search: which notes, and what the card of each
-// one says. No Raycast in here; `src/widgets/notes.tsx` only draws what this hands it.
+// What the Quick Notes widgets show in Root Search: which notes, and what each one says.
+// No Raycast in here; `components/notesWidget.tsx` only draws what this hands it.
 import { format } from "date-fns";
 import { marked } from "marked";
 import striptags from "striptags";
@@ -11,16 +11,15 @@ import type { Note, Tag } from "./types";
 /** Raycast shows up to this many items on a list card. */
 export const WIDGET_NOTES = 12;
 
-/** Which notes the widget shows; the first is what it shows until the setting is changed. */
+/** Which notes a widget shows; the first is what it shows until the setting is changed. */
 export const SHOWS = ["pinned-then-recent", "pinned", "recent"] as const;
 export type Show = (typeof SHOWS)[number];
 
-/** How the widget lays its notes out; the first is what it uses until the setting is changed. */
-export const LAYOUTS = ["cards", "list"] as const;
-export type Layout = (typeof LAYOUTS)[number];
-
-const oneOf = <T extends string>(known: readonly T[], value: unknown): T =>
-  known.includes(value as T) ? (value as T) : known[0];
+/**
+ * The two widgets: `Quick Notes` lists one note per line, the way Raycast's own Notes widget
+ * does, and `Note Cards` shows fewer notes, each with its first lines.
+ */
+export type Layout = "list" | "cards";
 
 // The first lines never need more of a note than this, so a long note is not parsed in full
 const SCANNED = 4000;
@@ -230,9 +229,9 @@ export const widgetNotes = (notes: Note[], show: Show, limit = WIDGET_NOTES): No
 export interface WidgetItem {
   /** The note's id. */
   id: string;
-  /** The line that stands out. */
+  /** The line that stands out: the note's title in a list, its first lines on a card. */
   title: string;
-  /** The quieter text next to it, if there is any. */
+  /** The quieter text above it on a card: the note's title, when the first lines stand out. */
   subtitle?: string;
   /** The name of the note's icon. */
   icon: string;
@@ -250,7 +249,6 @@ export interface WidgetItem {
 export type CardAction = "view" | "create";
 
 export interface WidgetCard {
-  layout: Layout;
   items: WidgetItem[];
   /**
    * What the card says when it has no notes to show. Raycast sets the subtitle below the
@@ -271,24 +269,21 @@ const tooltipOf = (note: Note): string => {
 const UNTITLED = "Untitled note";
 
 /**
- * What the widget shows for these notes and tags. `settings` are the widget's preferences as
- * Raycast hands them over; a value that is missing or unknown counts as the first choice.
+ * What a widget shows for these notes and tags. `show` is its Notes to Show preference as
+ * Raycast hands it over; a value that is missing or unknown counts as the first choice.
  *
- * As cards, a note's first lines stand out below its icon and title, the way Raycast's own
- * cards put a label above what they say. A note without text shows its title there. As a
- * list, the title stands out and the first lines follow it for as far as there is room.
+ * In a list, a note is one line with its icon and title. On a card, its first lines stand
+ * out below its icon and title; a note without text shows its title there.
  */
 export const widgetCard = (
   store: { status: "ok" | "unreadable"; notes: Note[]; tags: Tag[] },
-  settings: { show?: unknown; layout?: unknown } = {},
+  { layout, show: setting }: { layout: Layout; show?: unknown },
 ): WidgetCard => {
-  const show = oneOf(SHOWS, settings.show);
-  const layout = oneOf(LAYOUTS, settings.layout);
+  const show = SHOWS.includes(setting as Show) ? (setting as Show) : SHOWS[0];
 
   if (store.status === "unreadable") {
     // `View Notes` is where the notes can be brought back; nothing is offered that saves
     return {
-      layout,
       items: [],
       empty: { title: "Notes can't be read", subtitle: "Open View Notes to fix it" },
       actions: ["view"],
@@ -297,14 +292,13 @@ export const widgetCard = (
 
   const tagColors = new Map(store.tags.map((tag) => [tag.name, tag.color]));
   const items = widgetNotes(store.notes, show).map((note): WidgetItem => {
-    const lines = firstLinesOf(note);
     const title = note.title.trim() === "" ? UNTITLED : note.title;
+    const lines = layout === "cards" ? firstLinesOf(note) : "";
     const tag = note.tags.find((name) => tagColors.has(name));
     return {
       id: note.id,
-      ...(layout === "cards"
-        ? { title: lines || title, subtitle: lines ? title : undefined }
-        : { title, subtitle: lines || undefined }),
+      title: lines || title,
+      subtitle: lines ? title : undefined,
       icon: note.icon || DEFAULT_ICON,
       color: tag === undefined ? undefined : tagColors.get(tag),
       tooltip: tooltipOf(note),
@@ -316,7 +310,6 @@ export const widgetCard = (
 
   const noNotes = store.notes.length === 0;
   return {
-    layout,
     items,
     empty:
       !noNotes && show === "pinned"
