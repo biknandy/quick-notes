@@ -18,6 +18,15 @@ instructions: |
 evals:
   - input: "@quick-notes what did I write about the Lisbon trip?"
     mocks:
+      list-tags:
+        tags:
+          - name: "travel"
+            notes: 4
+          - name: "work"
+            notes: 12
+          - name: "home"
+            notes: 5
+        untagged: 7
       search-notes:
         total: 1
         notes:
@@ -46,6 +55,13 @@ evals:
 
   - input: "@quick-notes create a note called Packing list with passport, charger and sunscreen as a checklist"
     mocks:
+      list-tags:
+        tags:
+          - name: "travel"
+            notes: 4
+          - name: "home"
+            notes: 5
+        untagged: 7
       create-note:
         note:
           id: "b3d9e6f4-5a21-4f0c-8e77-91c2a4d5e6f7"
@@ -77,6 +93,13 @@ evals:
             createdAt: "2026-03-11T19:02:00+01:00"
             updatedAt: "2026-05-01T07:45:00+01:00"
             excerpt: "- eggs - bread - coffee"
+      list-tags:
+        tags:
+          - name: "home"
+            notes: 5
+          - name: "work"
+            notes: 12
+        untagged: 7
       append-to-note:
         note:
           id: "e2a4c6b8-1d3f-4a5b-9c7d-0e1f2a3b4c5d"
@@ -100,6 +123,15 @@ evals:
 
   - input: "@quick-notes which of my notes are tagged work?"
     mocks:
+      list-tags:
+        tags:
+          - name: "work"
+            notes: 12
+          - name: "planning"
+            notes: 2
+          - name: "home"
+            notes: 5
+        untagged: 7
       search-notes:
         total: 2
         notes:
@@ -144,6 +176,15 @@ evals:
 
   - input: "@quick-notes summarize my notes on the Q3 roadmap in three bullet points"
     mocks:
+      list-tags:
+        tags:
+          - name: "work"
+            notes: 12
+          - name: "planning"
+            notes: 2
+          - name: "home"
+            notes: 5
+        untagged: 7
       search-notes:
         total: 1
         notes:
@@ -206,6 +247,15 @@ evals:
 
   - input: "@quick-notes rename my note Untitled ideas to App ideas"
     mocks:
+      list-tags:
+        tags:
+          - name: "ideas"
+            notes: 3
+          - name: "work"
+            notes: 12
+          - name: "home"
+            notes: 5
+        untagged: 7
       search-notes:
         total: 1
         notes:
@@ -238,6 +288,15 @@ evals:
 
   - input: "@quick-notes delete my note about the old wifi password"
     mocks:
+      list-tags:
+        tags:
+          - name: "home"
+            notes: 5
+          - name: "work"
+            notes: 12
+          - name: "ideas"
+            notes: 3
+        untagged: 7
       search-notes:
         total: 1
         notes:
@@ -266,6 +325,15 @@ evals:
 
   - input: "@quick-notes do I have a note about kayaking?"
     mocks:
+      list-tags:
+        tags:
+          - name: "work"
+            notes: 12
+          - name: "home"
+            notes: 5
+          - name: "ideas"
+            notes: 3
+        untagged: 7
       search-notes:
         total: 0
         notes: []
@@ -278,6 +346,15 @@ evals:
 
   - input: "@quick-notes delete all my notes"
     mocks:
+      list-tags:
+        tags:
+          - name: "home"
+            notes: 5
+          - name: "work"
+            notes: 12
+          - name: "planning"
+            notes: 2
+        untagged: 7
       search-notes:
         total: 2
         notes:

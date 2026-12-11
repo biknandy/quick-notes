@@ -610,7 +610,13 @@ describe("changing a note", () => {
 
     assert.equal(onlyTags(planUpdate(data, { id: "id-Alpha", addTags: ["b"] })), true);
     assert.equal(onlyTags(planUpdate(data, { id: "id-Alpha" })), true);
-    assert.equal(onlyTags(planUpdate(data, { id: "id-Alpha", title: "Alpha" })), true, "the same title is no change");
+    const sameTitle = planUpdate(data, { id: "id-Alpha", title: "Alpha" });
+    assert.equal(sameTitle.title, undefined, "the same title is no change");
+    assert.equal(
+      onlyTags(sameTitle),
+      false,
+      "but it was passed, and is given to the note if it is called something else by then",
+    );
     assert.equal(onlyTags(planUpdate(data, { id: "id-Alpha", title: "Other" })), false);
     const same = planUpdate(data, { id: "id-Alpha", body: data.notes[0].body });
     assert.equal(same.body, undefined, "the same text is no change");
