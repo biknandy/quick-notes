@@ -255,13 +255,18 @@ const writeBackup = (paths: StorePaths, name: string, notesText?: string, tagsTe
   }
   const dir = path.join(paths.backups, name);
   fs.mkdirSync(dir, { recursive: true });
+  // Written in one step each, so a copy that was cut short never stands where a whole one is expected
   if (notesText !== undefined) {
-    fs.writeFileSync(path.join(dir, NOTES_FILE), notesText);
+    writeFileAtomic(path.join(dir, NOTES_FILE), notesText);
   }
   if (tagsText !== undefined) {
-    fs.writeFileSync(path.join(dir, TAGS_FILE), tagsText);
+    writeFileAtomic(path.join(dir, TAGS_FILE), tagsText);
   }
 };
+
+// A backup is there once one of its files is: a folder alone is a copy that never got made
+const hasBackup = (paths: StorePaths, name: string): boolean =>
+  [NOTES_FILE, TAGS_FILE].some((file) => fs.existsSync(path.join(paths.backups, name, file)));
 
 const DAILY = /^\d{4}-\d{2}-\d{2}$/;
 const LABELLED = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}/;
@@ -312,11 +317,11 @@ const backUp = (
       notesFile.state === "ok" &&
       Array.isArray(notesFile.value) &&
       notesFile.value.some((raw) => isObject(raw) && typeof raw.id !== "string");
-    if (writtenByOlderVersion && !fs.existsSync(path.join(paths.backups, PRE_UPGRADE))) {
+    if (writtenByOlderVersion && !hasBackup(paths, PRE_UPGRADE)) {
       writeBackup(paths, PRE_UPGRADE, notesText, tagsText);
     }
     const today = dayStamp(now);
-    const isFirstChangeToday = !fs.existsSync(path.join(paths.backups, today));
+    const isFirstChangeToday = !hasBackup(paths, today);
     if (isFirstChangeToday) {
       writeBackup(paths, today, notesText, tagsText);
     }

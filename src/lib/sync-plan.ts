@@ -37,6 +37,8 @@ export interface PlanInput {
   deleted?: DeletedNote[];
   /** Decide only for these notes; the others are still taken into account for names. */
   only?: Set<string>;
+  /** False for a one-off export, where a file under another name is never a note's own. */
+  claimByTitle?: boolean;
   platform: NodeJS.Platform;
   now: Date;
   newId: () => string;
@@ -215,8 +217,36 @@ export const planSync = (input: PlanInput): SyncPlan => {
     }
   }
 
+  // Until a note has a record, its file is the one the published version wrote under its
+  // title, and that version wrote notes whose titles make the same file name ("Résumé" and
+  // "Resume") to one file. The title in the file tells whose it is, so the file of a note
+  // that was deleted or renamed just now goes with that note, and is not taken for the file
+  // of the note that would be given the name next.
+  const carries = (file: FileView | undefined, title: string): file is FileView =>
+    file !== undefined && !file.used && wasRead(file) && file.parsed.title === title;
+  const removedWithFile = new Set<DeletedNote>();
+  for (const removed of input.deleted ?? []) {
+    const file = removed.file ? undefined : files.get(key(slugFileName(removed.title)));
+    if (carries(file, removed.title)) {
+      file.used = true;
+      plan.removals.push({ file: file.name, hash: file.hash });
+      removedWithFile.add(removed);
+    }
+  }
+  const underOldTitle = new Map<string, string>();
+  for (const note of notes) {
+    const previous = saved.get(note.id);
+    if (previous && previous.title !== note.title && !state.records[note.id]) {
+      const file = files.get(key(slugFileName(previous.title)));
+      if (carries(file, previous.title)) {
+        claim(note, file);
+        underOldTitle.set(note.id, file.name);
+      }
+    }
+  }
+
   const requests: NameRequest[] = notes.map((note) => {
-    const recorded = state.records[note.id]?.file;
+    const recorded = state.records[note.id]?.file ?? underOldTitle.get(note.id);
     // A recorded file that something else has by now is no longer this note's
     const lost = recorded !== undefined && !matched.has(note.id) && files.has(key(recorded));
     return {
@@ -227,11 +257,22 @@ export const planSync = (input: PlanInput): SyncPlan => {
       isNew: saved.has(note.id) && saved.get(note.id) === undefined,
     };
   });
+  // A file without a title that says what a note created just now says, under that note's own
+  // name, is the file the note was made from (Import Notes on a file in the folder). It is the
+  // note's to have: left where it is under a name of its own, it would come back as a second note.
+  const madeFrom = (file: FileView): string | undefined =>
+    notes.find(
+      (note) =>
+        saved.has(note.id) &&
+        saved.get(note.id) === undefined &&
+        key(`${fileBaseName(note.title, platform)}.md`) === key(file.name) &&
+        agrees(file.parsed, note),
+    )?.title;
   // A file that is already spoken for is not a name another note can be given
   const existingFiles = () =>
     [...files.values()].map((file) => ({
       name: file.name,
-      title: wasRead(file) ? file.parsed.title : undefined,
+      title: wasRead(file) ? (file.parsed.title ?? madeFrom(file)) : undefined,
       reserved: file.used,
     }));
   const targets = allocateFileNames(requests, existingFiles(), platform, caseSensitive);
@@ -251,7 +292,7 @@ export const planSync = (input: PlanInput): SyncPlan => {
       }
     }
   }
-  for (const file of files.values()) {
+  for (const file of input.claimByTitle === false ? [] : files.values()) {
     const title = file.parsed.title;
     if (!file.used && wasRead(file) && title !== undefined) {
       const note = notes.find((candidate) => candidate.title === title && !matched.has(candidate.id));
@@ -275,6 +316,9 @@ export const planSync = (input: PlanInput): SyncPlan => {
 
   // The file of a note deleted in Raycast goes to the Trash, unless another note has it
   for (const removed of input.deleted ?? []) {
+    if (removedWithFile.has(removed)) {
+      continue;
+    }
     const names = removed.file
       ? [removed.file]
       : [slugFileName(removed.title), `${fileBaseName(removed.title, platform)}.md`];
@@ -452,7 +496,10 @@ export const planSync = (input: PlanInput): SyncPlan => {
       // the file is kept in the Trash
       planWrite(note, file, true);
     } else if (mode === "sync") {
-      planPull(note, file, noteChanged, stale);
+      // A file other than the one the note was last in step with may be another text
+      // altogether (a copy that kept the title), so what the note says is kept as well
+      const anotherFile = record !== undefined && key(record.file) !== key(file.name);
+      planPull(note, file, noteChanged || anotherFile, stale);
     }
   }
 

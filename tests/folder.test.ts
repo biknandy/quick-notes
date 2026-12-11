@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { format } from "date-fns";
 import slugify from "slugify";
+import { importMarkdownFiles } from "../src/lib/edits";
 import { serializeNoteToMarkdown } from "../src/lib/frontmatter";
 import type { Note } from "../src/lib/types";
 import {
@@ -113,6 +114,18 @@ const create = (t: TestFolder, note: Note) => {
     draft.notes.push({ ...note });
   });
   return exportChanges(t.env, { saved: new Map([[note.id, undefined]]) });
+};
+/** Import Notes on files that lie in the folder itself. */
+const importFromFolder = (t: TestFolder, ...files: string[]) => {
+  let count = 0;
+  const imported = transact(t.env.paths, (draft) =>
+    importMarkdownFiles(
+      draft,
+      files.map((name) => ({ name: path.basename(name, ".md"), content: read(t, name) })),
+      { now: new Date("2026-06-02T12:00:00.000Z"), newId: () => `imported-${count++}`, tagColor: () => "red" },
+    ),
+  );
+  return exportChanges(t.env, { saved: new Map(imported.map((note) => [note.id, undefined])) });
 };
 const change = (t: TestFolder, id: string, changes: Partial<Note>) =>
   transact(t.env.paths, (draft) => {
@@ -239,6 +252,78 @@ describe("updating from the published version", () => {
     assert.deepEqual(after, before);
     assert.equal(byTitle(t, "日本語のメモ").body, "本文");
     await expectSettled(t);
+  });
+
+  // The published version wrote notes whose titles make the same file name to one file, which
+  // holds whichever of them was saved last
+  const sharedFile = (t: TestFolder) => {
+    const at = (second: number) => `2026-05-07T17:00:0${second}.000Z`;
+    const shared = { tags: [], is_draft: false, updatedAt: "2026-05-08T01:02:03.000Z" };
+    storeAsPublished(t, [
+      { ...shared, title: "Résumé", body: "text of the accented note", createdAt: at(0) },
+      { ...shared, title: "Resume", body: "text of the plain note", createdAt: at(1) },
+    ]);
+    put(t, "Resume.md", serializeNoteToMarkdown(byTitle(t, "Resume")));
+  };
+
+  test("a note deleted right after the update takes the file that says it is that note's with it", async () => {
+    const t = newFolder();
+    sharedFile(t);
+
+    assert.deepEqual(await remove(t, [byTitle(t, "Resume").id]), report({ removed: 1, noteCount: 1 }));
+
+    assert.deepEqual(t.trashed, ["Resume.md"]);
+    // The note that shared the name is written from what it says in Raycast
+    assert.deepEqual(await exportPending(t.env), report({ written: 1, noteCount: 1 }));
+    assert.deepEqual(await syncFolder(t.env), report({ noteCount: 1 }));
+    assert.equal(byTitle(t, "Résumé").body, "text of the accented note");
+    assert.equal(read(t, "Resume.md"), serializeNoteToMarkdown(byTitle(t, "Résumé")));
+    await expectSettled(t);
+
+    // Deleting the other of the two leaves the file with the note it says it is
+    const u = newFolder();
+    sharedFile(u);
+    assert.deepEqual(await remove(u, [byTitle(u, "Résumé").id]), report({ noteCount: 1 }));
+    assert.deepEqual(u.trashed, []);
+    assert.deepEqual(await syncFolder(u.env), report({ noteCount: 1 }));
+    assert.equal(byTitle(u, "Resume").body, "text of the plain note");
+    assert.deepEqual(names(u), ["Resume.md"]);
+  });
+
+  test("...and renamed right after the update, it takes that file along", async () => {
+    const t = newFolder();
+    sharedFile(t);
+
+    const renamed = await edit(t, byTitle(t, "Resume").id, { title: "CV" });
+
+    assert.deepEqual(renamed, report({ written: 1, removed: 1, noteCount: 2 }));
+    assert.deepEqual(t.trashed, ["Resume.md"]);
+    assert.deepEqual(await exportPending(t.env), report({ written: 1, noteCount: 2 }));
+    assert.deepEqual(await syncFolder(t.env), report({ noteCount: 2 }));
+    assert.deepEqual(
+      notesOf(t).map((note) => [note.title, note.body]),
+      [
+        ["Résumé", "text of the accented note"],
+        ["CV", "text of the plain note"],
+      ],
+    );
+    assert.deepEqual(names(t), ["CV.md", "Resume.md"]);
+    await expectSettled(t);
+  });
+
+  test("a note renamed right after the update leaves a file of the user's own under its new name alone", async () => {
+    const t = newFolder();
+    storeAsPublished(t, working, usedTags(working));
+    putExported(t, [".md"]);
+    put(t, "Errands.md", "my own file, never a note\n");
+    const before = snapshot(t);
+
+    const renamed = await edit(t, byTitle(t, "Shopping List").id, { title: "Errands" });
+
+    assert.deepEqual(renamed, report({ written: 1, removed: 1, noteCount: working.length }));
+    assert.deepEqual(t.trashed, ["Shopping-List.md"]);
+    assert.deepEqual(snapshot(t)["Errands.md"], before["Errands.md"]);
+    assert.equal(read(t, "Errands-2.md"), serializeNoteToMarkdown(byTitle(t, "Errands")));
   });
 
   test("every note keeps the id it is given, whichever command loads the file first", async () => {
@@ -465,6 +550,64 @@ describe("syncing", () => {
     await expectSettled(t);
   });
 
+  test("a note whose file is gone takes another file that has its title, and what it said is kept", async () => {
+    const t = newFolder();
+    store(t, [simple("Plan", "the plan written in Raycast")]);
+    await syncFolder(t.env);
+    fs.rmSync(path.join(t.folder, "Plan.md"));
+    put(t, "Plan - template.md", '---\ntitle: "Plan"\n---\n\nan empty template\n');
+
+    assert.deepEqual(
+      await syncFolder(t.env),
+      report({ updated: 1, written: 1, removed: 1, conflicts: 1, noteCount: 1 }),
+    );
+
+    assert.equal(byTitle(t, "Plan").body, "an empty template");
+    assert.deepEqual(names(t), ["Plan.md"]);
+    assert.match(trashedContent(t, 0), /the plan written in Raycast/);
+    await expectSettled(t);
+  });
+
+  test("a file that is not UTF-8 text is left exactly as it is and never becomes a note", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one")]);
+    await syncFolder(t.env);
+    // A new file in an older encoding, and the note's own file saved as UTF-16 by another editor
+    const latin1 = Buffer.from("Caf\xe9 cr\xe8me\n", "latin1");
+    const edited = read(t, "Alpha.md").replace("one", "two");
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(edited, "utf16le")]);
+    fs.writeFileSync(path.join(t.folder, "Cafe.md"), latin1);
+    fs.writeFileSync(path.join(t.folder, "Alpha.md"), utf16);
+
+    const result = await syncFolder(t.env);
+
+    assert.deepEqual(
+      { ...result, problems: [...result.problems].sort() },
+      report({
+        noteCount: 1,
+        problems: [
+          '"Alpha.md" is not UTF-8 text, so it was left as it is',
+          '"Cafe.md" is not UTF-8 text, so it was left as it is',
+        ],
+      }),
+    );
+    assert.ok(fs.readFileSync(path.join(t.folder, "Cafe.md")).equals(latin1));
+    assert.ok(fs.readFileSync(path.join(t.folder, "Alpha.md")).equals(utf16));
+    assert.deepEqual(
+      notesOf(t).map((note) => [note.title, note.body]),
+      [["Alpha", "one"]],
+    );
+    assert.deepEqual(t.trashed, []);
+
+    // Saved as UTF-8, both are read like any other file
+    fs.writeFileSync(path.join(t.folder, "Cafe.md"), latin1.toString("latin1"));
+    fs.writeFileSync(path.join(t.folder, "Alpha.md"), edited);
+    assert.deepEqual(await syncFolder(t.env), report({ imported: 1, updated: 1, written: 1, noteCount: 2 }));
+    assert.equal(byTitle(t, "Cafe").body, "Café crème");
+    assert.equal(byTitle(t, "Alpha").body, "two");
+    await expectSettled(t);
+  });
+
   test("two notes whose titles give the same file name each have a file", async () => {
     const t = newFolder();
     store(t, [
@@ -623,6 +766,125 @@ describe("saving in Raycast", () => {
     assert.deepEqual(t.trashed, ["Alpha.md", "Beta.md"]);
     assert.deepEqual(readSyncState(t.env.paths), { version: 1, folder: t.folder, records: {}, removals: [] });
     await expectSettled(t);
+  });
+
+  test("a file renamed in the folder is found again by a save, and does not come back as a second note", async () => {
+    const t = newFolder();
+    store(t, [simple("Plan", "the plan"), simple("Other", "other text")]);
+    await syncFolder(t.env);
+    fs.renameSync(path.join(t.folder, "Plan.md"), path.join(t.folder, "Archive - Plan.md"));
+
+    await edit(t, "id-Other", { body: "edited in Raycast" });
+    assert.deepEqual(await exportPending(t.env), report({ written: 1, removed: 1, noteCount: 2 }));
+
+    assert.deepEqual(names(t), ["Other.md", "Plan.md"]);
+    assert.deepEqual(t.trashed, ["Archive - Plan.md"]);
+    assert.deepEqual(await syncFolder(t.env), report({ noteCount: 2 }));
+    await expectSettled(t);
+  });
+
+  test("...and when it was edited as well, the edit waits for a sync, which keeps the Raycast version too", async () => {
+    const t = newFolder();
+    store(t, [simple("Plan", "the plan"), simple("Other", "other text")]);
+    await syncFolder(t.env);
+    fs.renameSync(path.join(t.folder, "Plan.md"), path.join(t.folder, "Plan v2.md"));
+    fs.appendFileSync(path.join(t.folder, "Plan v2.md"), "\nadded outside\n");
+
+    await edit(t, "id-Other", { body: "edited in Raycast" });
+    assert.deepEqual(await exportPending(t.env), report({ noteCount: 2 }));
+    assert.deepEqual(names(t), ["Other.md", "Plan v2.md"]);
+
+    assert.deepEqual(
+      await syncFolder(t.env),
+      report({ updated: 1, written: 1, removed: 1, conflicts: 1, noteCount: 2 }),
+    );
+    assert.equal(byTitle(t, "Plan").body, "the plan\n\nadded outside");
+    assert.deepEqual(names(t), ["Other.md", "Plan.md"]);
+    assert.equal(t.trashed.length, 2);
+    assert.match(trashedContent(t, 0), /the plan\n$/);
+    assert.equal(t.trashed[1], "Plan v2.md");
+    await expectSettled(t);
+  });
+
+  test("a new note is not written under a name that another note's record still holds", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "the first note")]);
+    await syncFolder(t.env);
+    // The file is deleted outside, and the note renamed without the folder following
+    fs.rmSync(path.join(t.folder, "Alpha.md"));
+    change(t, "id-Alpha", { title: "Alpha (old)" });
+
+    await create(t, simple("Alpha", "a brand new note", { id: "id-new" }));
+    assert.deepEqual(names(t), ["Alpha-2.md"]);
+    await exportPending(t.env);
+    await syncFolder(t.env);
+
+    assert.deepEqual(names(t), ["Alpha-(old).md", "Alpha-2.md"]);
+    assert.deepEqual(
+      notesOf(t).map((note) => [note.title, note.body]),
+      [
+        ["Alpha (old)", "the first note"],
+        ["Alpha", "a brand new note"],
+      ],
+    );
+    assert.deepEqual(t.trashed, []);
+    await expectSettled(t);
+  });
+
+  test("a file in the folder that is brought in with Import Notes becomes the note's own file", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one")]);
+    await syncFolder(t.env);
+    put(t, "Ideas.md", "some ideas, written in another editor\n");
+    put(t, "Tagged.md", "---\ntags: [work]\naliases: [t]\n---\n\ntagged text\n");
+    const before = snapshot(t);
+
+    assert.deepEqual(await importFromFolder(t, "Ideas.md", "Tagged.md"), report({ noteCount: 3 }));
+
+    // Nothing is written next to them, and nothing is rewritten yet
+    assert.deepEqual(snapshot(t), before);
+    assert.deepEqual(await syncFolder(t.env), report({ written: 1, noteCount: 3 }));
+    assert.deepEqual(names(t), ["Alpha.md", "Ideas.md", "Tagged.md"]);
+    assert.deepEqual(
+      notesOf(t).map((note) => [note.title, note.body, note.tags]),
+      [
+        ["Alpha", "one", []],
+        ["Ideas", "some ideas, written in another editor", []],
+        ["Tagged", "tagged text", ["work"]],
+      ],
+    );
+    assert.match(read(t, "Ideas.md"), /^---\ntitle: "Ideas"\n/);
+    assert.match(read(t, "Tagged.md"), /aliases: \[t\]/);
+    assert.deepEqual(t.trashed, []);
+    await expectSettled(t);
+  });
+
+  test("...also when it begins with its own heading, which Import Notes keeps in the note", async () => {
+    const t = newFolder();
+    store(t, []);
+    put(t, "Ideas.md", "# Ideas\n\nsome ideas\n");
+
+    assert.deepEqual(await importFromFolder(t, "Ideas.md"), report({ noteCount: 1 }));
+    assert.deepEqual(await syncFolder(t.env), report({ written: 1, noteCount: 1 }));
+
+    assert.deepEqual(names(t), ["Ideas.md"]);
+    assert.equal(byTitle(t, "Ideas").body, "# Ideas\n\nsome ideas");
+    assert.match(read(t, "Ideas.md"), /^---\ntitle: "Ideas"\n[^]*---\n\n# Ideas\n\nsome ideas\n$/);
+    assert.deepEqual(t.trashed, []);
+    await expectSettled(t);
+  });
+
+  test("a new note leaves a file at its name alone when the file says something else", async () => {
+    const t = newFolder();
+    store(t, []);
+    put(t, "Ideas.md", "my own file, not a note\n");
+    const before = snapshot(t);
+
+    assert.deepEqual(await create(t, simple("Ideas", "typed in Raycast")), report({ written: 1, noteCount: 1 }));
+
+    assert.deepEqual(names(t), ["Ideas-2.md", "Ideas.md"]);
+    assert.deepEqual(snapshot(t)["Ideas.md"], before["Ideas.md"]);
+    assert.deepEqual(t.trashed, []);
   });
 
   test("saving does not look at other notes' files", async () => {
@@ -1140,6 +1402,9 @@ describe("exporting once to a folder of one's choosing", () => {
     const folder = otherFolder(t);
     const others: Record<string, string> = {
       "Renamed copy.md": serializeNoteToMarkdown(byTitle(t, "Alpha")),
+      // Earlier exports kept under names that begin like the note's own
+      "Alpha (keep).md": serializeNoteToMarkdown(byTitle(t, "Alpha")),
+      "Alpha v1.md": serializeNoteToMarkdown({ ...byTitle(t, "Alpha"), body: "an older text" }),
       "Journal.md": "---\ntitle: Journal\n---\n\nmine\n",
       "notes.txt": "not Markdown",
     };
@@ -1149,7 +1414,14 @@ describe("exporting once to a folder of one's choosing", () => {
 
     assert.deepEqual(await exportTo(t, folder), report({ written: 1, noteCount: 1 }));
 
-    assert.deepEqual(filesIn(folder), ["Alpha.md", "Journal.md", "Renamed copy.md", "notes.txt"]);
+    assert.deepEqual(filesIn(folder), [
+      "Alpha (keep).md",
+      "Alpha v1.md",
+      "Alpha.md",
+      "Journal.md",
+      "Renamed copy.md",
+      "notes.txt",
+    ]);
     for (const [name, content] of Object.entries(others)) {
       assert.equal(fs.readFileSync(path.join(folder, name), "utf8"), content);
     }

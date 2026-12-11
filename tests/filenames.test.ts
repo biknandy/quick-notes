@@ -181,6 +181,14 @@ describe("which file each note gets", () => {
     });
   });
 
+  test("a name that another note's record still holds is not handed out, even with no file there", () => {
+    const renamed = note("Alpha (old)", { recordedFile: "Alpha.md" });
+    const created = note("Alpha", { isNew: true });
+    assert.deepEqual(names([renamed, created]), { "Alpha (old)": "Alpha-(old).md", Alpha: "Alpha-2.md" });
+    // Its own recorded name is still the note's to keep
+    assert.deepEqual(names([note("Alpha", { recordedFile: "Alpha.md" })]), { Alpha: "Alpha.md" });
+  });
+
   test("a note without a record owns the file at its plain name, as in the published version", () => {
     assert.deepEqual(names([note("Owner")], [{ name: "Owner.md", title: "Edited Title" }]), { Owner: "Owner.md" });
   });

@@ -149,13 +149,13 @@ export const saveForm = (data: Collection, save: FormSave): FormSaveResult => {
   if (clash && save.ifChanged === "copy") {
     return {
       status: "saved",
-      note: addNote(data, save, makeUniqueTitle(values.title, titles(data)), false),
+      note: addNote(data, save, fitUniqueTitle(values.title, titles(data), MAX_TITLE_LENGTH), false),
       copied: true,
     };
   }
-  // The parts the form did not touch keep what they hold now, unless the whole note is
-  // being overwritten on request
-  const pick = <F extends Field>(field: F): NoteValues[F] => (clash || mine(field) ? values[field] : theirs[field]);
+  // The parts the form did not touch keep what they hold now. Overwriting is about the part
+  // that was changed on both sides: what something else did to the rest of the note stays.
+  const pick = <F extends Field>(field: F): NoteValues[F] => (mine(field) ? values[field] : theirs[field]);
   const title = pick("title");
   if (title !== stored.title && titleTaken(data, title, stored)) {
     return { status: "title-taken" };
@@ -196,7 +196,7 @@ export const autosaveForm = (data: Collection, save: FormAutosave): Note | undef
     return undefined;
   }
   const addUnderFreeTitle = (isDraft: boolean) =>
-    addNote(data, save, makeUniqueTitle(values.title, titles(data)), isDraft);
+    addNote(data, save, fitUniqueTitle(values.title, titles(data), MAX_TITLE_LENGTH), isDraft);
   if (!save.original) {
     return addUnderFreeTitle(save.asDraft);
   }

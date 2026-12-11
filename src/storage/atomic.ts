@@ -26,11 +26,27 @@ const renameWithRetry = (from: string, to: string): void => {
   }
 };
 
+// A data file that is a link (into a folder another machine shares, say) stays one: the file it
+// points to is the one replaced, as when every version before this one wrote through the link
+const followLink = (filePath: string): string => {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    try {
+      // A link to a file that is not there yet
+      return path.resolve(path.dirname(filePath), fs.readlinkSync(filePath));
+    } catch {
+      return filePath;
+    }
+  }
+};
+
 /**
  * Replaces a file in one step: the new contents are written next to it and renamed over it,
  * so a crash or a second writer leaves either the old file or the new one, never half of each.
  */
-export const writeFileAtomic = (filePath: string, data: string): void => {
+export const writeFileAtomic = (givenPath: string, data: string): void => {
+  const filePath = followLink(givenPath);
   const tmp = path.join(
     path.dirname(filePath),
     `.${path.basename(filePath)}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`,
@@ -55,7 +71,11 @@ export const writeFileAtomic = (filePath: string, data: string): void => {
         // Already closed
       }
     }
-    fs.rmSync(tmp, { force: true });
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // Still held by another program; it goes with the stale temporary files later
+    }
     if (BUSY_CODES.has(errorCode(error) ?? "")) {
       // The file cannot be replaced right now. Writing into it directly is what every version
       // before this one did, and is better than not saving at all.
@@ -89,8 +109,11 @@ export const removeStaleTempFiles = (dir: string, olderThanMs = 60_000): void =>
   }
 };
 
-const LOCK_STALE_MS = 5_000;
-const LOCK_WAIT_MS = 1_000;
+// A save holds the lock for milliseconds. A lock older than this was left by a command that
+// ended mid-save, and the wait outlasts it: one waiter takes the lock over and the others
+// queue behind it, instead of all of them giving up and saving at once without one.
+const LOCK_STALE_MS = 2_000;
+const LOCK_WAIT_MS = 3_000;
 
 // Locks this module instance already holds, so a nested call does not wait for itself
 const heldLocks = new Set<string>();
@@ -109,7 +132,8 @@ const tryTakeLock = (lockPath: string): string | undefined => {
       }
     }
     try {
-      if (Date.now() - fs.statSync(lockPath).mtimeMs > LOCK_STALE_MS) {
+      // Either way off: a lock dated ahead of the clock would never grow old
+      if (Math.abs(Date.now() - fs.statSync(lockPath).mtimeMs) > LOCK_STALE_MS) {
         // Left behind by a command that was closed mid-save. Renaming is atomic, so only one
         // waiter gets to clear it.
         const aside = `${lockPath}.${randomBytes(6).toString("hex")}.stale`;

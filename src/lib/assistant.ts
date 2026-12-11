@@ -450,6 +450,11 @@ export interface UpdatePlan {
   title?: string;
   /** The new text. Left out when the text stays. */
   body?: string;
+  /**
+   * The text that was passed, if any. It is what the note will say even when the note says the
+   * same right now: by the time the change is made, the note may say something else.
+   */
+  givenBody?: string;
   /** Tags the note gets, as Quick Notes spells them. */
   addTags: string[];
   /** Tags the note loses, as they are on the note. */
@@ -474,6 +479,9 @@ export const planUpdate = (data: Collection, input: UpdateInput): UpdatePlan => 
   }
 
   const body = tidyText(asText(input.body));
+  if (body !== "") {
+    plan.givenBody = body;
+  }
   if (body !== "" && body !== note.body && body !== tidyText(note.body)) {
     if (note.body.length > MAX_BODY_LENGTH) {
       throw new ToolError(
@@ -499,8 +507,8 @@ export const planUpdate = (data: Collection, input: UpdateInput): UpdatePlan => 
   return plan;
 };
 
-/** True when the plan only touches tags, or nothing at all. */
-export const onlyTags = (plan: UpdatePlan): boolean => plan.title === undefined && plan.body === undefined;
+/** True when only tags are to change, or nothing at all: no other title, and no text was passed. */
+export const onlyTags = (plan: UpdatePlan): boolean => plan.title === undefined && plan.givenBody === undefined;
 
 export interface Updated {
   /** The note as it is now. */

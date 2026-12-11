@@ -12,6 +12,7 @@
 - `Sync with Folder` only touches files that changed, no longer overwrites edits made outside Raycast that weren't synced yet, and moves a replaced version to the Trash instead of dropping it
 - An edit made in Raycast while the folder was unavailable is no longer undone by the next sync
 - Frontmatter keys Quick Notes doesn't use are kept when a file is rewritten
+- A file that isn't UTF-8 text is left as it is, instead of being imported with broken characters and written back that way
 - Notes whose titles couldn't become file names (Chinese, Japanese, Korean, emoji, characters Windows doesn't allow) and notes that shared a file name now get files of their own
 - Background sync no longer shows a toast on every run; its result is shown next to the command
 - Search finds notes that have every word of the search in their title, text, tags or AI summary, and no longer matches icon names or dates

@@ -53,6 +53,8 @@ export default function CreateEditNoteForm({
   );
   const [form] = useState(() => openNoteForm(note, initial));
   const held = useRef({ values: initial, isDraft });
+  // What the fields hold, taken as each change comes in rather than when it is drawn
+  const latest = useRef<NoteForm>({ title: initial.title, icon: initial.icon, note: initial.body, tags: initial.tags });
   // Save Note closes the form once. Pressed twice, it must not close the screen below as well.
   const closed = useRef(false);
 
@@ -88,15 +90,27 @@ export default function CreateEditNoteForm({
   });
 
   // Closing the form without saving keeps what was typed: a new note as a draft, an
-  // existing one with its changes. The latest values are kept in a ref for that moment.
-  //
+  // existing one with its changes. The latest values are kept in a ref for that moment,
+  // from the change itself: one that comes in right before the form is closed is never
+  // drawn, and must be kept all the same.
+  const field = <Id extends keyof NoteForm>(id: Id) => {
+    const props = itemProps[id];
+    return {
+      ...props,
+      onChange: (value: NoteForm[Id]) => {
+        latest.current = { ...latest.current, [id]: value };
+        held.current = { ...held.current, values: toValues(latest.current) };
+        props.onChange?.(value);
+      },
+    };
+  };
   // Both are layout effects, which run as part of the change on screen and not some time
   // after it. When the whole command is closed (Esc on Create Note, or Raycast unloading a
   // command whose window was hidden), Raycast ends the extension as soon as the screen is
   // taken down, and anything that runs later never does. And what is held must be what is
   // on screen at the moment Save Note is pressed, not what was there one change before.
   useLayoutEffect(() => {
-    held.current = { values: toValues(values), isDraft };
+    held.current = { values: toValues(latest.current), isDraft };
   }, [values, isDraft]);
   useLayoutEffect(() => {
     return () => form.close(held.current.values, held.current.isDraft);
@@ -126,13 +140,13 @@ export default function CreateEditNoteForm({
         </ActionPanel>
       }
     >
-      <Form.TextField title="Title" placeholder="Note Title" {...itemProps.title} />
-      <Form.Dropdown title="Icon" info="Icon shown next to the note" {...itemProps.icon}>
+      <Form.TextField title="Title" placeholder="Note Title" {...field("title")} />
+      <Form.Dropdown title="Icon" info="Icon shown next to the note" {...field("icon")}>
         {getIconItems()}
         {!hasKnownIcon && <Form.Dropdown.Item key={initial.icon} value={initial.icon} title={initial.icon} />}
       </Form.Dropdown>
-      <Form.TextArea title="Note" placeholder="Enter Markdown" enableMarkdown {...itemProps.note} />
-      <Form.TagPicker title="Tags" {...itemProps.tags}>
+      <Form.TextArea title="Note" placeholder="Enter Markdown" enableMarkdown {...field("note")} />
+      <Form.TagPicker title="Tags" {...field("tags")}>
         {tags.map((tag, index) => (
           <Form.TagPicker.Item
             key={`${index}:${tag.name}`}

@@ -165,6 +165,9 @@ describe("reading", () => {
     );
     assert.equal((await searchNotes({})).total, 2);
     assert.equal((await searchNotes({ tag: "work" })).total, 1);
+    // Called with no arguments at all, which is what a tool gets when the AI passes none
+    assert.equal((await searchNotes(undefined as never)).total, 2);
+    assert.equal((await searchMentions(undefined as never)).length, 2);
   });
 
   test("get-note reads the whole note", async () => {
@@ -338,6 +341,30 @@ describe("update-note", () => {
     assert.deepEqual(stored("Alpha"), note("Alpha", { tags: ["old"] }), "asking changes nothing");
   });
 
+  test("a text that was passed is asked about even when the note says the same right now", async () => {
+    await seed([note("Alpha")]);
+    const same = stored("Alpha").body;
+    assert.deepEqual(await confirmUpdate({ id: "id-Alpha", title: "Beta", body: same }), {
+      style: "destructive",
+      message: "Replace the text of this note? What it says now is overwritten.",
+      info: [
+        { name: "Note", value: "Alpha" },
+        { name: "New Title", value: "Beta" },
+        { name: "New Text", value: same },
+        { name: "Tags Added", value: undefined },
+        { name: "Tags Removed", value: undefined },
+      ],
+    });
+    assert.notEqual(await confirmUpdate({ id: "id-Alpha", body: same, addTags: ["work"] }), undefined);
+
+    // Why: the note is edited before the answer is in, and the tool then writes the text it was given
+    transact(dataPaths(), (draft) => {
+      draft.notes[0].body = `${same}\n\nadded in the meantime`;
+    });
+    const updated = await updateNote({ id: "id-Alpha", title: "Beta", body: same });
+    assert.deepEqual(updated.changed, ["title", "text"]);
+  });
+
   test("renaming moves the Markdown file along", async () => {
     await seed([note("Alpha")]);
     const updated = await updateNote({ id: "id-Alpha", title: "Beta", body: "All new" });
@@ -490,15 +517,50 @@ describe("when the notes file cannot be read", () => {
     }
   });
 
-  test("nothing is written, moved or asked", async () => {
+  test("nothing is written or moved", async () => {
     await message(createNote({ title: "Beta" }));
     await message(deleteNote({ id: "id-Alpha" }));
-    assert.equal(await confirmAppend({ id: "id-Alpha", text: "More" }), undefined);
-    assert.equal(await confirmUpdate({ id: "id-Alpha", body: "New" }), undefined);
-    assert.equal(await confirmDelete({ id: "id-Alpha" }), undefined);
 
     assert.equal(notesFile(), "[{ not json");
     assert.deepEqual(files(), ["Alpha.md"]);
     assert.deepEqual(trashed, []);
+  });
+
+  test("a change to a note is still asked about, with what was passed: the file may be readable a moment later", async () => {
+    assert.deepEqual(await confirmAppend({ id: "id-Alpha", text: "More" }), {
+      message: "Add this text to the end of the note?",
+      info: [
+        { name: "Note", value: "id-Alpha" },
+        { name: "Text to Add", value: "More" },
+      ],
+    });
+    assert.deepEqual(await confirmUpdate({ id: "id-Alpha", body: "New" }), {
+      style: "destructive",
+      message: "Replace the text of this note? What it says now is overwritten.",
+      info: [
+        { name: "Note", value: "id-Alpha" },
+        { name: "New Title", value: undefined },
+        { name: "New Text", value: "New" },
+      ],
+    });
+    assert.deepEqual(await confirmUpdate({ id: "id-Alpha", title: "Beta" }), {
+      style: "regular",
+      message: "Rename this note?",
+      info: [
+        { name: "Note", value: "id-Alpha" },
+        { name: "New Title", value: "Beta" },
+        { name: "New Text", value: undefined },
+      ],
+    });
+    assert.equal(await confirmUpdate({ id: "id-Alpha", addTags: ["work"] }), undefined, "tags are never asked about");
+    assert.deepEqual(await confirmDelete({ id: "id-Alpha" }), {
+      style: "destructive",
+      message: "Delete this note?",
+      info: [{ name: "Note", value: "id-Alpha" }],
+    });
+
+    // The file is whole again before the answer is in: the tool runs, and it was asked about
+    fs.writeFileSync(dataPaths().notes, JSON.stringify([note("Alpha")]));
+    assert.equal((await deleteNote({ id: "id-Alpha" })).deleted.title, "Alpha");
   });
 });

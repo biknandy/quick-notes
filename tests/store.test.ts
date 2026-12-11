@@ -269,24 +269,88 @@ describe("saving", () => {
   });
 
   test("a lock left by a command that was closed mid-save is taken over", () => {
-    const paths = newStore();
-    fs.writeFileSync(paths.lock, "someone-else");
-    const longAgo = new Date(Date.now() - 60_000);
-    fs.utimesSync(paths.lock, longAgo, longAgo);
-    const started = Date.now();
-    transact(paths, (draft) => void draft.notes.push(note("a")));
-    assert.ok(Date.now() - started < 500);
-    assert.equal(readStore(paths).notes.length, 1);
-    assert.equal(fs.existsSync(paths.lock), false);
+    // Long ago, or dated ahead of the clock: neither is a save in progress
+    for (const offset of [-60_000, 60_000]) {
+      const paths = newStore();
+      fs.writeFileSync(paths.lock, "someone-else");
+      const date = new Date(Date.now() + offset);
+      fs.utimesSync(paths.lock, date, date);
+      const started = Date.now();
+      transact(paths, (draft) => void draft.notes.push(note("a")));
+      assert.ok(Date.now() - started < 500);
+      assert.equal(readStore(paths).notes.length, 1);
+      assert.equal(fs.existsSync(paths.lock), false);
+    }
   });
 
-  test("a save goes ahead after a short wait when the lock stays held", () => {
+  test("a lock that is not released is waited for until it is too old to be a save, then taken over", () => {
     const paths = newStore();
     fs.writeFileSync(paths.lock, "someone-else");
+    const started = Date.now();
     transact(paths, (draft) => void draft.notes.push(note("a")));
+    const waited = Date.now() - started;
+    assert.ok(waited > 1500 && waited < 2900, `waited ${waited} ms`);
     assert.equal(readStore(paths).notes.length, 1);
-    // The other holder's lock is not ours to remove
-    assert.equal(fs.readFileSync(paths.lock, "utf8"), "someone-else");
+    // Taken over and released, so the saves that follow do not wait or go without a lock
+    assert.equal(fs.existsSync(paths.lock), false);
+    assert.deepEqual(fs.readdirSync(paths.dir), ["quick-notes.json"]);
+  });
+
+  test("a data file that is a link stays one, and the file it points to gets the save", () => {
+    const paths = newStore();
+    const shared = tempDir("shared");
+    const target = path.join(shared, "notes.json");
+    fs.writeFileSync(target, JSON.stringify([note("a")], null, 2));
+    fs.symlinkSync(target, paths.notes);
+    // A link to a file that is not there yet, as after the shared folder was emptied
+    fs.symlinkSync(path.join(shared, "tags.json"), paths.tags);
+
+    transact(paths, (draft) => {
+      draft.notes.push(note("b"));
+      draft.tags.push({ name: "t", color: "red" });
+    });
+
+    assert.equal(fs.lstatSync(paths.notes).isSymbolicLink(), true);
+    assert.equal(fs.lstatSync(paths.tags).isSymbolicLink(), true);
+    assert.deepEqual(
+      (JSON.parse(fs.readFileSync(target, "utf8")) as Note[]).map((n) => n.id),
+      ["a", "b"],
+    );
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(shared, "tags.json"), "utf8")), [
+      { name: "t", color: "red" },
+    ]);
+    assert.deepEqual(fs.readdirSync(shared).sort(), ["notes.json", "tags.json"]);
+    assert.deepEqual(
+      readStore(paths).notes.map((n) => n.id),
+      ["a", "b"],
+    );
+  });
+
+  test("a file that cannot be replaced is written into, also when the temporary file cannot be removed", (t) => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    const busy = (call: string) =>
+      Object.assign(new Error(`EBUSY: resource busy or locked, ${call}`), { code: "EBUSY" });
+    const { renameSync, rmSync } = fs;
+    // What a virus scanner on Windows does: it holds both the notes file and the new copy of it
+    t.mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
+      if (path.basename(String(to)) === "quick-notes.json") {
+        throw busy("rename");
+      }
+      renameSync(from, to);
+    });
+    t.mock.method(fs, "rmSync", (target: fs.PathLike, options?: fs.RmOptions) => {
+      if (String(target).endsWith(".tmp")) {
+        throw busy("unlink");
+      }
+      rmSync(target, options);
+    });
+
+    transact(paths, (draft) => void draft.notes.push(note("b")));
+
+    assert.deepEqual(
+      readStore(paths).notes.map((n) => n.id),
+      ["a", "b"],
+    );
   });
 });
 
@@ -379,6 +443,20 @@ describe("backups", () => {
     fs.writeFileSync(paths.backups, "a file where the backups folder should be");
     transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
     assert.equal(readStore(paths).notes.length, 2);
+  });
+
+  test("a backup that was cut short before anything was copied is taken again", () => {
+    const paths = newStore(legacyJson);
+    // What is left when a command ends between making the folder and writing into it
+    fs.mkdirSync(path.join(paths.backups, "pre-upgrade"), { recursive: true });
+    fs.mkdirSync(path.join(paths.backups, "2026-12-07"));
+
+    transact(paths, (draft) => void draft.notes.pop(), { now: day(7) });
+
+    for (const name of ["pre-upgrade", "2026-12-07"]) {
+      assert.equal(fs.readFileSync(path.join(paths.backups, name, "quick-notes.json"), "utf8"), legacyJson, name);
+      assert.deepEqual(fs.readdirSync(path.join(paths.backups, name)), ["quick-notes.json"], name);
+    }
   });
 
   test("only folders with a readable notes file are listed as backups", () => {

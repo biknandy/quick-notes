@@ -157,6 +157,7 @@ Quick Notes remembers what a note and its file said when they last agreed, and o
 
 - Files are only ever removed by moving them to the Trash. If the Trash isn't available (some network drives), the file is left where it is and the sync says so.
 - Saving a note in Raycast while its file has edits that weren't synced yet moves that file to the Trash before the note is written.
+- Files are read as UTF-8 text. A file in another encoding is left exactly as it is and doesn't become a note; the sync says which file it was.
 - Renaming or deleting a note does not carry over to another computer that shares the folder: that computer writes the old file again.
 
 ## Backups

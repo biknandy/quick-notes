@@ -9,6 +9,7 @@ import {
   deleteTags,
   duplicateNote,
   importMarkdownFiles,
+  MAX_TITLE_LENGTH,
   openedForm,
   renameNote,
   saveForm,
@@ -173,7 +174,7 @@ describe("saving the note form", () => {
     assert.equal(saveForm(data, { original, values, ifChanged: "ask", now: NOW, newId: ids() }).status, "saved");
   });
 
-  test("overwriting saves the whole form over the note", () => {
+  test("overwriting replaces the part that was changed on both sides, and nothing else", () => {
     const original = note("Alpha", { tags: ["a"] });
     const data = collection([original]);
     data.notes[0].body = "edited by a sync";
@@ -189,8 +190,42 @@ describe("saving the note form", () => {
     );
     assert.equal(saved.id, original.id);
     assert.equal(saved.body, "edited in the form");
-    assert.deepEqual(saved.tags, ["a"]);
+    // The form never touched the tags, so the one that came in meanwhile stays
+    assert.deepEqual(saved.tags, ["a", "from-file"]);
     assert.equal(data.notes.length, 1);
+  });
+
+  test("...so a new title does not undo what was added to the text meanwhile", () => {
+    const original = note("Alpha");
+    const data = collection([original]);
+    data.notes[0].title = "Renamed elsewhere";
+    data.notes[0].body = "Body of Alpha\n\nadded by Raycast AI";
+    const saved = savedNote(
+      saveForm(data, {
+        original,
+        values: { ...valuesOf(original), title: "Renamed in the form" },
+        ifChanged: "overwrite",
+        now: NOW,
+        newId: ids(),
+      }),
+    );
+    assert.equal(saved.title, "Renamed in the form");
+    assert.equal(saved.body, "Body of Alpha\n\nadded by Raycast AI");
+  });
+
+  test("a copy of a note with the longest title there can be gets a title that still fits", () => {
+    const long = "x".repeat(MAX_TITLE_LENGTH);
+    const original = note(long);
+    const data = collection([original]);
+    data.notes[0].body = "edited by a sync";
+    const values = { ...valuesOf(original), body: "edited in the form" };
+
+    const copy = savedNote(saveForm(data, { original, values, ifChanged: "copy", now: NOW, newId: ids() }));
+    assert.equal(copy.title, `${"x".repeat(MAX_TITLE_LENGTH - 4)} (1)`);
+    // ...and so does the copy a form leaves behind when it is closed instead
+    const kept = autosaveForm(data, { original, values, asDraft: false, now: NOW, newId: ids() });
+    assert.equal(kept?.title, `${"x".repeat(MAX_TITLE_LENGTH - 4)} (2)`);
+    assert.equal(data.notes.length, 3);
   });
 
   test("saving as a copy keeps both versions", () => {

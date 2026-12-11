@@ -721,6 +721,36 @@ describe("names", () => {
     });
   });
 
+  test("a renamed file that says something else is taken, and what the note said is kept", () => {
+    const a = note("Shopping List", { body: "milk" });
+    const original = fileOf(a);
+    const renamed = file("Groceries.md", (original.content as string).replace("milk", "milk and eggs"));
+    const result = plan({ notes: [a], files: [renamed], state: stateOf({ [a.id]: recordOf(a, original) }) });
+    assert.deepEqual(
+      result.noteChanges.map(({ body, conflictCopy }) => ({ body, kept: conflictCopy?.content })),
+      [{ body: "milk and eggs", kept: original.content }],
+    );
+    assert.deepEqual(
+      result.writes.map(({ file: name, remove }) => ({ name, remove: remove?.file })),
+      [{ name: "Shopping-List.md", remove: "Groceries.md" }],
+    );
+  });
+
+  test("a one-off export does not take a file under another name for a note's own", () => {
+    const a = note("Shopping List");
+    const kept = file("Shopping-List (v1).md", fileOf({ ...a, body: "an older text" }).content as string);
+    const exported = { mode: "export" as const, notes: [a], saved: new Map([[a.id, a]]), only: new Set([a.id]) };
+
+    const once = plan({ ...exported, files: [kept], claimByTitle: false });
+    assert.deepEqual(
+      once.writes.map(({ file: name, remove }) => ({ name, remove })),
+      [{ name: "Shopping-List.md", remove: undefined }],
+    );
+    assert.deepEqual(once.removals, []);
+    // A save to the Auto Save folder does: there the file is the note's, left under an older name
+    assert.equal(plan({ ...exported, files: [kept] }).writes[0].remove?.file, "Shopping-List (v1).md");
+  });
+
   test("an edit under another file name is taken and the file moves to the note's name", () => {
     const a = note("Renamed In Raycast", { body: "raycast body", tags: ["a"] });
     const found = file(

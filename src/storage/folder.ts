@@ -106,16 +106,36 @@ const readIfExists = (filePath: string): string | undefined => {
 const reason = (error: unknown): string =>
   (error as NodeJS.ErrnoException)?.code ?? (error instanceof Error ? error.message : String(error));
 
-// Lists the Markdown files in the folder, reading the ones `wanted` asks for. A file that
-// cannot be read is still listed, so its name stays taken, but it is never touched. The
-// same goes for anything else that has such a name (a folder, say), which no note is given.
-const scanFolder = (folder: string, wanted: (name: string) => boolean): FolderFile[] => {
+// Text that is not UTF-8 cannot be read without changing it: decoded and encoded again, it
+// comes back different
+const readText = (filePath: string, textOnly: boolean): string | undefined => {
+  const bytes = fs.readFileSync(filePath);
+  const text = bytes.toString("utf8");
+  return !textOnly || Buffer.from(text, "utf8").equals(bytes) ? text : undefined;
+};
+
+interface Scan {
+  files: FolderFile[];
+  /** Files left unread because they are not UTF-8 text. */
+  notText: string[];
+}
+
+// Lists the Markdown files in the folder, reading the ones `choose` asks for once it has seen
+// the names. A file that cannot be read is still listed, so its name stays taken, but it is
+// never touched. The same goes for anything else that has such a name (a folder, say), which
+// no note is given. With `textOnly`, a file in another encoding counts as one that cannot be
+// read: brought into a note or rewritten, its text would not survive.
+const scanFolder = (
+  folder: string,
+  choose: (names: string[]) => (name: string) => boolean,
+  textOnly: boolean,
+): Scan => {
+  const entries = fs.readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.name.endsWith(".md"));
+  const wanted = choose(entries.map((entry) => entry.name));
   const files: FolderFile[] = [];
-  for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+  const notText: string[] = [];
+  for (const entry of entries) {
     const name = entry.name;
-    if (!name.endsWith(".md")) {
-      continue;
-    }
     if (entry.isDirectory()) {
       files.push({ name, notAFile: true });
       continue;
@@ -131,9 +151,15 @@ const scanFolder = (folder: string, wanted: (name: string) => boolean): FolderFi
         files.push({ name, notAFile: true });
         continue;
       }
+      const content = readText(filePath, textOnly);
+      if (content === undefined) {
+        files.push({ name });
+        notText.push(name);
+        continue;
+      }
       files.push({
         name,
-        content: fs.readFileSync(filePath, "utf8"),
+        content,
         mtimeMs: stats.mtimeMs,
         birthtimeMs: stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs,
       });
@@ -141,7 +167,7 @@ const scanFolder = (folder: string, wanted: (name: string) => boolean): FolderFi
       files.push({ name });
     }
   }
-  return files;
+  return { files, notText };
 };
 
 // Records are about one folder; pointed at another folder, the extension starts afresh
@@ -156,6 +182,7 @@ interface RunOptions {
   saved?: Map<string, Note | undefined>;
   deleted?: DeletedNote[];
   only?: Set<string>;
+  claimByTitle?: boolean;
 }
 
 // A sync reads every file. A save reads only the files of the notes it is about, so it
@@ -165,6 +192,7 @@ const filesToRead = (
   notes: Note[],
   state: SyncState,
   platform: NodeJS.Platform,
+  names: string[],
 ): ((name: string) => boolean) => {
   if (options.mode === "sync") {
     return () => true;
@@ -172,6 +200,14 @@ const filesToRead = (
   const inScope = notes.filter((note) => !options.only || options.only.has(note.id));
   // Until every note has a record, which file is whose can only be told by reading them
   if (!options.only && inScope.some((note) => !state.records[note.id])) {
+    return () => true;
+  }
+  // A file that is gone may have been given another name outside Raycast, which only reading
+  // the others can tell. Written again under its old name, the renamed file would come back
+  // as a second note.
+  const present = new Set(names.map((name) => fileNameKey(name)));
+  const isGone = (file: string | undefined): boolean => file !== undefined && !present.has(fileNameKey(file));
+  if (inScope.some((note) => isGone(state.records[note.id]?.file))) {
     return () => true;
   }
   const exact = new Set<string>();
@@ -196,6 +232,13 @@ const filesToRead = (
   }
   for (const removal of state.removals) {
     add(removal.file);
+  }
+  // Whether the file under the name of a note deleted before it had a record is that note's
+  // is told by the title in the file
+  for (const removed of options.deleted ?? []) {
+    if (!removed.file) {
+      add(slugFileName(removed.title));
+    }
   }
   return (name) => {
     const key = fileNameKey(name);
@@ -251,7 +294,14 @@ const runOnce = async (env: FolderEnv, options: RunOptions): Promise<Pass> => {
     JSON.stringify(notes) === plannedNotes && JSON.stringify(stateFor(sync, env.folder)) === plannedState;
   const outdated: Pass = { report, blocked: [], outdated: true, overtaken: false };
 
-  const files = scanFolder(env.folder, filesToRead(options, store.notes, state, platform));
+  const { files, notText } = scanFolder(
+    env.folder,
+    (names) => filesToRead(options, store.notes, state, platform, names),
+    options.mode === "sync",
+  );
+  for (const name of notText) {
+    report.problems.push(`"${name}" is not UTF-8 text, so it was left as it is`);
+  }
   const plan = planSync({
     ...options,
     notes: store.notes,
@@ -612,7 +662,7 @@ export const exportOnce = async (env: FolderEnv): Promise<FolderReport> => {
     const notes = readStore(env.paths).notes;
     // Each note counts as saved just now, which is what makes it win over a file that differs
     const saved = new Map<string, Note | undefined>(notes.map((note) => [note.id, note]));
-    return await run(once, { mode: "export", saved, only: new Set(saved.keys()) });
+    return await run(once, { mode: "export", saved, only: new Set(saved.keys()), claimByTitle: false });
   } finally {
     fs.rmSync(scratch, { force: true });
   }

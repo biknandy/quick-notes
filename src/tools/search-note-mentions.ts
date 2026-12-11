@@ -16,5 +16,5 @@ type Item = {
 
 /** Lists the notes that can be mentioned in a message to Raycast AI. */
 export default async function tool(input: Input): Promise<Item[]> {
-  return searchMentions(input.query);
+  return searchMentions(input?.query ?? "");
 }

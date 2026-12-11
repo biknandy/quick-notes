@@ -81,62 +81,107 @@ export const deleteNote = (id: string): Promise<Deleted> =>
 
 // A confirmation names the note that is really meant, whatever the AI called it. When the
 // request cannot be carried out there is nothing to confirm: the tool says what is wrong.
-const confirming = async (describe: () => Confirmation): Promise<Confirmation> => {
+// When the note could not be looked at for any other reason, the question is still asked,
+// about what the AI passed: the tool may find the note a moment later, and must not act unasked.
+const confirming = async (describe: () => Confirmation, unseen: () => Confirmation): Promise<Confirmation> => {
   try {
     return describe();
-  } catch {
-    return undefined;
+  } catch (error) {
+    return error instanceof assistant.ToolError ? undefined : unseen();
   }
 };
 
+// What the AI passed, for a question about a note that could not be looked at
+const passed = (value: unknown): string | undefined => {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text === "" ? undefined : assistant.clipForConfirmation(text);
+};
+
+const ADD_TEXT = "Add this text to the end of the note?";
+const REPLACE_TEXT = "Replace the text of this note? What it says now is overwritten.";
+const RENAME = "Rename this note?";
+const DELETE = "Delete this note?";
+
 export const confirmAppend = (input: AppendInput): Promise<Confirmation> =>
-  confirming(() => {
-    const { note, text } = assistant.planAppend(current(), input);
-    return {
-      message: "Add this text to the end of the note?",
+  confirming(
+    () => {
+      const { note, text } = assistant.planAppend(current(), input);
+      return {
+        message: ADD_TEXT,
+        info: [
+          { name: "Note", value: note.title },
+          { name: "Text to Add", value: assistant.clipForConfirmation(text) },
+        ],
+      };
+    },
+    () => ({
+      message: ADD_TEXT,
       info: [
-        { name: "Note", value: note.title },
-        { name: "Text to Add", value: assistant.clipForConfirmation(text) },
+        { name: "Note", value: passed(input?.id) },
+        { name: "Text to Add", value: passed(input?.text) },
       ],
-    };
-  });
+    }),
+  );
 
 export const confirmUpdate = (input: UpdateInput): Promise<Confirmation> =>
-  confirming(() => {
-    const plan = assistant.planUpdate(current(), input);
-    if (assistant.onlyTags(plan)) {
-      // Tags are added and taken off one by one, so nothing can get lost by it
-      return undefined;
-    }
-    const replacesText = plan.body !== undefined;
-    return {
-      style: replacesText ? Action.Style.Destructive : Action.Style.Regular,
-      message: replacesText ? "Replace the text of this note? What it says now is overwritten." : "Rename this note?",
-      info: [
-        { name: "Note", value: plan.note.title },
-        { name: "New Title", value: plan.title },
-        { name: "New Text", value: plan.body === undefined ? undefined : assistant.clipForConfirmation(plan.body) },
-        { name: "Tags Added", value: plan.addTags.join(", ") || undefined },
-        { name: "Tags Removed", value: plan.removeTags.join(", ") || undefined },
-      ],
-    };
-  });
+  confirming(
+    () => {
+      const plan = assistant.planUpdate(current(), input);
+      if (assistant.onlyTags(plan)) {
+        // Tags are added and taken off one by one, so nothing can get lost by it
+        return undefined;
+      }
+      // A text that was passed is asked about even when the note says the same right now: it
+      // is what gets written if the note says something else by the time the answer is in
+      const text = plan.body ?? plan.givenBody;
+      return {
+        style: text === undefined ? Action.Style.Regular : Action.Style.Destructive,
+        message: text === undefined ? RENAME : REPLACE_TEXT,
+        info: [
+          { name: "Note", value: plan.note.title },
+          { name: "New Title", value: plan.title },
+          { name: "New Text", value: text === undefined ? undefined : assistant.clipForConfirmation(text) },
+          { name: "Tags Added", value: plan.addTags.join(", ") || undefined },
+          { name: "Tags Removed", value: plan.removeTags.join(", ") || undefined },
+        ],
+      };
+    },
+    () => {
+      const title = passed(input?.title);
+      const text = passed(input?.body);
+      if (title === undefined && text === undefined) {
+        return undefined;
+      }
+      return {
+        style: text === undefined ? Action.Style.Regular : Action.Style.Destructive,
+        message: text === undefined ? RENAME : REPLACE_TEXT,
+        info: [
+          { name: "Note", value: passed(input?.id) },
+          { name: "New Title", value: title },
+          { name: "New Text", value: text },
+        ],
+      };
+    },
+  );
 
 export const confirmDelete = (id: string): Promise<Confirmation> =>
-  confirming(() => {
-    const note = assistant.findNote(current(), id);
-    const text = note.body.replace(/\s+/g, " ").trim();
-    return {
-      style: Action.Style.Destructive,
-      message: "Delete this note?",
-      info: [
-        { name: "Note", value: note.title },
-        { name: "Tags", value: note.tags.join(", ") || undefined },
-        { name: "Text", value: text === "" ? undefined : assistant.clipForConfirmation(text, DELETE_EXCERPT_LENGTH) },
-        { name: "Markdown File", value: autoSaveFolder() ? "Moved to the Trash" : undefined },
-      ],
-    };
-  });
+  confirming(
+    () => {
+      const note = assistant.findNote(current(), id);
+      const text = note.body.replace(/\s+/g, " ").trim();
+      return {
+        style: Action.Style.Destructive,
+        message: DELETE,
+        info: [
+          { name: "Note", value: note.title },
+          { name: "Tags", value: note.tags.join(", ") || undefined },
+          { name: "Text", value: text === "" ? undefined : assistant.clipForConfirmation(text, DELETE_EXCERPT_LENGTH) },
+          { name: "Markdown File", value: autoSaveFolder() ? "Moved to the Trash" : undefined },
+        ],
+      };
+    },
+    () => ({ style: Action.Style.Destructive, message: DELETE, info: [{ name: "Note", value: passed(id) }] }),
+  );
 
 export const searchMentions = async (query: string): Promise<MentionItem[]> => assistant.mentionItems(current(), query);
 

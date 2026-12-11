@@ -197,6 +197,13 @@ export const allocateFileNames = (
     return namesNote(file, note) || (plain && !note.recordedFile && !note.isNew);
   };
 
+  // The name another note's record holds is not handed out, even while no file is there: that
+  // record would take whatever is written under the name for its own note's file
+  const holders = new Map(
+    notes.flatMap((note): [string, string][] => (note.recordedFile ? [[key(note.recordedFile), note.id]] : [])),
+  );
+  const isHeld = (name: string, note: NameRequest): boolean => (holders.get(key(name)) ?? note.id) !== note.id;
+
   const time = (note: NameRequest) => new Date(note.createdAt).getTime() || 0;
   const plainName = (note: NameRequest) => `${bases.get(note.id)}${EXTENSION}`;
   const waiting = notes
@@ -209,7 +216,7 @@ export const allocateFileNames = (
   const numbered: NameRequest[] = [];
   for (const note of waiting) {
     const name = plainName(note);
-    if (!taken.has(key(name)) && isFree(existingByKey.get(key(name)), note, true)) {
+    if (!taken.has(key(name)) && !isHeld(name, note) && isFree(existingByKey.get(key(name)), note, true)) {
       assign(note, name);
     } else {
       numbered.push(note);
@@ -218,7 +225,7 @@ export const allocateFileNames = (
   for (const note of numbered) {
     for (let i = 2; ; i++) {
       const name = numberedName(bases.get(note.id) ?? "", i);
-      if (!taken.has(key(name)) && isFree(existingByKey.get(key(name)), note, false)) {
+      if (!taken.has(key(name)) && !isHeld(name, note) && isFree(existingByKey.get(key(name)), note, false)) {
         assign(note, name);
         break;
       }

@@ -17,5 +17,6 @@ type Input = {
  * are listed, the best matches first, together with the total number of matches.
  */
 export default async function tool(input: Input) {
-  return searchNotes(input);
+  // Called without arguments, a tool is given nothing at all
+  return searchNotes(input ?? {});
 }
