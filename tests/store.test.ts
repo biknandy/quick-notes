@@ -514,6 +514,31 @@ describe("backups", () => {
     );
   });
 
+  test("restoring again and again keeps only the latest five copies of what was replaced", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    for (let minute = 0; minute < 8; minute++) {
+      restoreBackup(paths, "2026-12-07", new Date(2026, 11, 9, 8, minute, 0));
+    }
+    assert.deepEqual(
+      listBackups(paths)
+        .map((backup) => backup.name)
+        .sort(),
+      [
+        "2026-12-07",
+        "2026-12-09T08-03-00-before-restore",
+        "2026-12-09T08-04-00-before-restore",
+        "2026-12-09T08-05-00-before-restore",
+        "2026-12-09T08-06-00-before-restore",
+        "2026-12-09T08-07-00-before-restore",
+      ],
+    );
+    assert.deepEqual(
+      readStore(paths).notes.map((n) => n.id),
+      ["a"],
+    );
+  });
+
   test("a backup says what it was taken for", () => {
     const paths = newStore(legacyJson);
     transact(paths, (draft) => void draft.notes.push(note("a")), { now: day(7) });
