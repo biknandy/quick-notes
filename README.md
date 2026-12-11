@@ -33,15 +33,15 @@ With Raycast AI (Raycast Pro), mention the extension and ask in your own words:
 - `@quick-notes summarize my notes on the Q3 roadmap in three bullet points`
 - `@quick-notes tag my note about the 1:1 with Sam as followup`
 
-| Tool | What it does | Asks you first |
-| --- | --- | --- |
-| Search Notes | Finds notes by the words in their title, text and tags, or lists the notes with a tag | No |
-| Get Note | Reads one note in full | No |
-| List Tags | Lists your tags and how many notes each is on | No |
-| Create Note | Creates a new note; a title that is taken gets a number | No |
-| Append to Note | Adds text to the end of a note | Yes |
-| Update Note | Renames a note, replaces its text, or adds and removes tags | Yes, unless only tags change |
-| Delete Note | Deletes one note; its markdown file is moved to the Trash | Yes |
+| Tool           | What it does                                                                          | Asks you first               |
+| -------------- | ------------------------------------------------------------------------------------- | ---------------------------- |
+| Search Notes   | Finds notes by the words in their title, text and tags, or lists the notes with a tag | No                           |
+| Get Note       | Reads one note in full                                                                | No                           |
+| List Tags      | Lists your tags and how many notes each is on                                         | No                           |
+| Create Note    | Creates a new note; a title that is taken gets a number                               | No                           |
+| Append to Note | Adds text to the end of a note                                                        | Yes                          |
+| Update Note    | Renames a note, replaces its text, or adds and removes tags                           | Yes, unless only tags change |
+| Delete Note    | Deletes one note; its markdown file is moved to the Trash                             | Yes                          |
 
 There is no tool that deletes all notes. What the AI changes is saved the same way as what you change yourself: it is written to your folder and covered by the [backups](#backups).
 
@@ -87,24 +87,24 @@ A file is named after its note's title (`My note` becomes `My-note.md`). A title
 
 ### View Notes
 
-| Action | macOS Shortcut | Windows Shortcut |
-| --- | --- | --- |
-| Edit Note | `⌘`+`E` | `Ctrl`+`E` |
-| Copy Note | `⌘`+`⇧`+`C` | `Ctrl`+`⇧`+`C` |
-| Open Note Externally | `⌘`+`O` | `Ctrl`+`O` |
-| Show Full Note | `⌘`+`Y` | `Ctrl`+`Y` |
-| New Note | `⌘`+`N` | `Ctrl`+`N` |
-| Duplicate Note | `⌘`+`D` | `Ctrl`+`⇧`+`S` |
-| Pin / Unpin Note | `⌘`+`.` | `Ctrl`+`.` |
-| Delete Note | `⌃`+`X` | `Ctrl`+`D` |
-| Delete All Notes | `⌃`+`⇧`+`X` | `Ctrl`+`Alt`+`D` |
-| Summarize with AI | `⌘`+`⇧`+`A` | `Ctrl`+`⇧`+`A` |
-| Clear AI Summary | `⌘`+`⌥`+`A` | `Ctrl`+`Alt`+`A` |
-| Apply / Remove Tag | `⌘`+`⇧`+`T` | `Ctrl`+`⇧`+`T` |
-| New Tag | `⌘`+`⇧`+`N` | `Ctrl`+`⇧`+`N` |
-| Toggle Info Panel | `⌘`+`I` | `Ctrl`+`I` |
-| Sort | `⌘`+`S` | `Ctrl`+`S` |
-| Sync Now | `⌘`+`R` | `Ctrl`+`R` |
+| Action               | macOS Shortcut | Windows Shortcut |
+| -------------------- | -------------- | ---------------- |
+| Edit Note            | `⌘`+`E`        | `Ctrl`+`E`       |
+| Copy Note            | `⌘`+`⇧`+`C`    | `Ctrl`+`⇧`+`C`   |
+| Open Note Externally | `⌘`+`O`        | `Ctrl`+`O`       |
+| Show Full Note       | `⌘`+`Y`        | `Ctrl`+`Y`       |
+| New Note             | `⌘`+`N`        | `Ctrl`+`N`       |
+| Duplicate Note       | `⌘`+`D`        | `Ctrl`+`⇧`+`S`   |
+| Pin / Unpin Note     | `⌘`+`.`        | `Ctrl`+`.`       |
+| Delete Note          | `⌃`+`X`        | `Ctrl`+`D`       |
+| Delete All Notes     | `⌃`+`⇧`+`X`    | `Ctrl`+`Alt`+`D` |
+| Summarize with AI    | `⌘`+`⇧`+`A`    | `Ctrl`+`⇧`+`A`   |
+| Clear AI Summary     | `⌘`+`⌥`+`A`    | `Ctrl`+`Alt`+`A` |
+| Apply / Remove Tag   | `⌘`+`⇧`+`T`    | `Ctrl`+`⇧`+`T`   |
+| New Tag              | `⌘`+`⇧`+`N`    | `Ctrl`+`⇧`+`N`   |
+| Toggle Info Panel    | `⌘`+`I`        | `Ctrl`+`I`       |
+| Sort                 | `⌘`+`S`        | `Ctrl`+`S`       |
+| Sync Now             | `⌘`+`R`        | `Ctrl`+`R`       |
 
 More in the Action Panel:
 
@@ -145,15 +145,15 @@ More in the Action Panel:
 
 Quick Notes remembers what a note and its file said when they last agreed, and only acts on what changed since then:
 
-| Since the last sync | What happens |
-| --- | --- |
-| Nothing changed | The file is left untouched |
-| The file was edited in another app | The note takes the file's text and tags |
-| The note was edited in Raycast | The file is rewritten |
-| Both were edited | The file wins, and the version from Raycast is moved to the Trash as a markdown file |
-| A new `.md` file was added to the folder | It is imported as a note |
-| A file was deleted from the folder | The note stays, and its file is written again |
-| A note was deleted in Raycast | Its file is moved to the Trash |
+| Since the last sync                      | What happens                                                                         |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| Nothing changed                          | The file is left untouched                                                           |
+| The file was edited in another app       | The note takes the file's text and tags                                              |
+| The note was edited in Raycast           | The file is rewritten                                                                |
+| Both were edited                         | The file wins, and the version from Raycast is moved to the Trash as a markdown file |
+| A new `.md` file was added to the folder | It is imported as a note                                                             |
+| A file was deleted from the folder       | The note stays, and its file is written again                                        |
+| A note was deleted in Raycast            | Its file is moved to the Trash                                                       |
 
 - Files are only ever removed by moving them to the Trash. If the Trash isn't available (some network drives), the file is left where it is and the sync says so.
 - Saving a note in Raycast while its file has edits that weren't synced yet moves that file to the Trash before the note is written.
