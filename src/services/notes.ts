@@ -88,7 +88,6 @@ export const autosaveNoteForm = (form: Partial<FormState> & { values: NoteValues
   }
 };
 
-/** A note form that is open: what Save Note does, and what closing the form does. */
 export interface OpenNoteForm {
   /** The note the form is about, if it is about one. Its title is not taken as far as this form goes. */
   readonly note: Note | undefined;
@@ -102,10 +101,9 @@ export interface OpenNoteForm {
 }
 
 /**
- * Opens a note form on `note`, or on a new note that starts with `start` (what the command
- * was given as a title and text, if anything). Saving and closing go through the one
- * object, because what closing has to keep depends on what the form started with and on
- * what was saved before.
+ * Opens a note form on `note`, or on a new note that starts with `start` (the title and text
+ * the command was given, if any). Saving and closing go through the one object, because what
+ * closing has to keep depends on what the form started with and on what was saved before.
  */
 export const openNoteForm = (
   note?: Note,
@@ -178,7 +176,6 @@ export const deleteAllNotes = async (): Promise<void> => {
   }
 };
 
-/** Adds the tag to the note, or takes it off if the note has it. */
 export const toggleNoteTag = async (note: Note, tag: string): Promise<void> => {
   try {
     const problem = await change((draft) => toggleTag(draft, note.id, tag)).folder;
@@ -190,7 +187,6 @@ export const toggleNoteTag = async (note: Note, tag: string): Promise<void> => {
   }
 };
 
-/** Pins the note to the top of the list, or takes the pin off again. */
 export const togglePinNote = async (note: Note): Promise<void> => {
   try {
     change((draft) => togglePinned(draft, note.id));
@@ -199,7 +195,6 @@ export const togglePinNote = async (note: Note): Promise<void> => {
   }
 };
 
-/** Makes a copy of the note under a title of its own. */
 export const duplicateNote = async (note: Note): Promise<void> => {
   try {
     const { result, folder } = change((draft) => duplicate(draft, note.id, { now: new Date(), newId: newNoteId }));

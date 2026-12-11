@@ -1,6 +1,5 @@
-// What Raycast AI can ask of the notes: finding and reading them, and the few changes it is
-// allowed to make. Plain functions over the notes and tags a transaction hands out; saving
-// is the caller's job. No Raycast and no file system in here.
+// What Raycast AI can ask of the notes: finding and reading them, and the few changes it may make.
+// Plain functions over what a transaction hands out; the caller saves. No Raycast, no file system.
 import { format, formatISO } from "date-fns";
 import { DEFAULT_ICON, deleteNotes, MAX_TITLE_LENGTH, registerTags } from "./edits";
 import type { Collection } from "./edits";
@@ -9,7 +8,6 @@ import { sliceWhole } from "./text";
 import { fitUniqueTitle } from "./titles";
 import type { Note } from "./types";
 
-/** How many notes a search lists at most. */
 export const MAX_RESULTS = 20;
 /** How many notes the @-mention menu is given at most (Raycast shows no more than this). */
 export const MAX_MENTIONS = 50;
@@ -21,10 +19,7 @@ export const MAX_TAG_LENGTH = 100;
 const EXCERPT_LENGTH = 240;
 const CONFIRMATION_TEXT_LENGTH = 1_000;
 
-/**
- * Something the AI asked for that cannot be done. The message is read by the AI, so it says
- * what to do instead.
- */
+/** Something the AI asked for that cannot be done. The AI reads the message, so it says what to do instead. */
 export class ToolError extends Error {
   constructor(message: string) {
     super(message);
@@ -85,13 +80,10 @@ export const infoOf = (note: Note): NoteInfo => ({
   updatedAt: localTime(note.updatedAt),
 });
 
-// ---------------------------------------------------------------------------------------
-// Mentions: a note picked from the @ menu is handed over as an address the AI can read
-// ---------------------------------------------------------------------------------------
+// --- Mentions: a note picked from the @ menu is handed over as an address the AI can read ---
 
 const URI_PREFIX = "quick-notes://note/";
 
-/** The address a mentioned note is known by. */
 export const noteUri = (id: string): string => `${URI_PREFIX}${encodeURIComponent(id)}`;
 
 /** The id inside an address made by `noteUri`, or undefined for anything else. */
@@ -106,14 +98,9 @@ export const parseNoteUri = (uri: string): string | undefined => {
   }
 };
 
-// ---------------------------------------------------------------------------------------
-// Finding notes
-// ---------------------------------------------------------------------------------------
+// --- Finding notes ---
 
-/**
- * The note the AI means. That is the note with this id; the address of a mentioned note and
- * an exact title are understood as well, since that is all the AI has when it skipped the search.
- */
+/** The note the AI means: by id, or by a mention's address or exact title, all it has if it skipped the search. */
 export const findNote = (data: Collection, idOrTitle: unknown): Note => {
   const given = asText(idOrTitle).trim();
   const wanted = parseNoteUri(given) ?? given;
@@ -236,7 +223,6 @@ export interface SearchResult {
   remark?: string;
 }
 
-/** Finds notes by the words in them and by tag. */
 export const searchNotes = (data: Collection, input: SearchInput): SearchResult => {
   const words = searchWords(asText(input.query));
   const givenTag = cleanName(asText(input.tag));
@@ -280,7 +266,6 @@ export interface NoteDetails {
   remark?: string;
 }
 
-/** A note with its whole text. */
 export const readNote = (data: Collection, id: unknown): NoteDetails => {
   const note = findNote(data, id);
   const cut = note.body.length > MAX_BODY_LENGTH;
@@ -307,7 +292,6 @@ export interface TagList {
   untagged: number;
 }
 
-/** The tags with the number of notes that carry each. */
 export const listTags = (data: Collection): TagList => {
   const counts = new Map<string, number>(data.tags.map((tag) => [tag.name, 0]));
   for (const note of data.notes) {
@@ -321,9 +305,7 @@ export const listTags = (data: Collection): TagList => {
   };
 };
 
-// ---------------------------------------------------------------------------------------
-// Changing notes
-// ---------------------------------------------------------------------------------------
+// --- Changing notes ---
 
 export interface WriteContext {
   now: Date;
@@ -447,7 +429,6 @@ export const planAppend = (data: Collection, input: AppendInput): AppendPlan => 
   return { note, text };
 };
 
-/** Adds text to the end of a note. */
 export const appendToNote = (data: Collection, input: AppendInput, context: Pick<WriteContext, "now">): Written => {
   const { note, text } = planAppend(data, input);
   note.body = joinText(note.body, text);
@@ -530,7 +511,6 @@ export interface Updated {
   remark?: string;
 }
 
-/** Renames a note, replaces its text, and adds or removes tags; whichever of these is asked for. */
 export const updateNote = (data: Collection, input: UpdateInput, context: WriteContext): Updated => {
   const plan = planUpdate(data, input);
   const { note } = plan;
@@ -564,7 +544,6 @@ export const updateNote = (data: Collection, input: UpdateInput, context: WriteC
   };
 };
 
-/** Deletes one note and returns what it was. */
 export const removeNote = (data: Collection, id: unknown): NoteInfo => {
   const note = findNote(data, id);
   deleteNotes(data, [note.id]);
@@ -575,14 +554,9 @@ export const removeNote = (data: Collection, id: unknown): NoteInfo => {
 export const clipForConfirmation = (text: string, limit = CONFIRMATION_TEXT_LENGTH): string =>
   text.length <= limit ? text : `${sliceWhole(text, 0, limit).trimEnd()}… (${text.length - limit} more characters)`;
 
-// ---------------------------------------------------------------------------------------
-// Mentions
-// ---------------------------------------------------------------------------------------
+// --- Mentions ---
 
-/**
- * A note as the AI reads it when it is mentioned: its title, what the tools need to act on
- * it, and its text.
- */
+/** A note as the AI reads it when it is mentioned: its title, what the tools need to act on it, and its text. */
 export const renderNote = (note: Note): string => {
   const cut = note.body.length > MAX_BODY_LENGTH;
   const body = cut ? sliceWhole(note.body, 0, MAX_BODY_LENGTH) : note.body;

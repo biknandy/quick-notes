@@ -5,8 +5,7 @@ const EXTENSION = ".md";
 // The longest name the usual file systems store (APFS, NTFS, exFAT, ext4)
 const MAX_NAME_BYTES = 255;
 
-// Characters Windows does not allow in a file name (plus control characters); "/" is not
-// allowed anywhere
+// Characters Windows does not allow in a file name (plus control characters); "/" is not allowed anywhere
 const UNSAFE_CHARS = new Set('<>:"/\\|?*');
 const isUnsafeChar = (char: string): boolean => UNSAFE_CHARS.has(char) || char.charCodeAt(0) < 32;
 const hasUnsafeChar = (text: string): boolean => [...text].some(isUnsafeChar);
@@ -52,9 +51,8 @@ const truncateToBytes = (text: string, maxBytes: number): string => {
   return result;
 };
 
-// Used only when the slug cannot be a file name here: nothing of the title is left in it
-// (Chinese, Japanese, Korean, Hebrew, Thai, emoji…), it is too long, or it has characters
-// or a name Windows rejects
+// Used only when the slug cannot be a file name here: it has nothing of the title left (Chinese,
+// Japanese, Korean, Hebrew, Thai, emoji…), is too long, or has characters or a name Windows rejects
 const fallbackBase = (title: string, slug: string): string => {
   let base = hasLetterOrDigit(slug)
     ? // Closest to the published name: the slug with only the offending characters taken out
@@ -96,10 +94,7 @@ export const labelledFileName = (title: string, label: string, platform: NodeJS.
   return `${truncateToBytes(fileBaseName(title, platform), MAX_NAME_BYTES - byteLength(suffix))}${suffix}`;
 };
 
-/**
- * How file names are compared. Most folders ignore upper and lower case and the way
- * accented characters are encoded, so "Ideas.md" and "ideas.md" are the same file there.
- */
+/** How file names are compared: most folders ignore case and the way accented characters are encoded. */
 export const fileNameKey = (name: string, caseSensitive = false): string => {
   const normalized = name.normalize("NFC");
   return caseSensitive ? normalized : normalized.toLowerCase();

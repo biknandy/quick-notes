@@ -10,7 +10,6 @@ import { catchUp, refreshStore } from "./store";
 /** The copies Quick Notes keeps of its data, newest first. */
 export const backups = (): BackupInfo[] => listBackups(dataPaths());
 
-/** What a backup was taken for, in a few words. */
 export const backupKind = (backup: BackupInfo): string => {
   switch (backup.label) {
     case undefined:
@@ -26,10 +25,7 @@ export const backupKind = (backup: BackupInfo): string => {
   }
 };
 
-/**
- * Puts a backup back in place of the notes. What it replaces is kept aside, not deleted.
- * Resolves to whether the backup was put back.
- */
+/** Puts a backup in place of the notes; what it replaces is kept aside. Resolves to whether it was put back. */
 export const restoreFromBackup = async (backup: BackupInfo): Promise<boolean> => {
   try {
     restoreBackup(dataPaths(), backup.name);

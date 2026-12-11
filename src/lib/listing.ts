@@ -27,7 +27,6 @@ export const searchWords = (text: string): string[] =>
 export const searchText = (note: Note): string =>
   [note.title, note.body, note.summary ?? "", ...note.tags].join("\n").toLowerCase();
 
-/** True when every word is somewhere in the note's title, body, tags or AI summary. */
 export const matchesSearch = (note: Note, words: string[]): boolean => {
   if (words.length === 0) {
     return true;
@@ -36,7 +35,6 @@ export const matchesSearch = (note: Note, words: string[]): boolean => {
   return words.every((word) => text.includes(word));
 };
 
-/** The notes that match the search text and, when one is picked, carry the tag. */
 export const filterNotes = (notes: Note[], search: string, tag: string): Note[] => {
   const words = searchWords(search);
   return notes.filter((note) => (tag === "" || note.tags.includes(tag)) && matchesSearch(note, words));

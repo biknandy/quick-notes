@@ -1,6 +1,5 @@
 // What Raycast AI does with the notes. The tools in src/tools and the reader of mentioned
-// notes are thin wrappers around these. Each one looks at what is on disk at that moment,
-// and a change is saved, with its Markdown file, before the AI is told that it is done.
+// notes are thin wrappers around these. Each one looks at what is on disk at that moment.
 import { Action } from "@raycast/api";
 import type { Tool } from "@raycast/api";
 import * as assistant from "../lib/assistant";
@@ -31,7 +30,6 @@ const DELETE_EXCERPT_LENGTH = 200;
 /** What a tool shows the user before it runs. Undefined lets it run without asking. */
 export type Confirmation = Awaited<ReturnType<Tool.Confirmation<never>>>;
 
-/** The notes and tags as they are on disk right now. */
 const current = (): Collection => {
   const store = refreshStore();
   if (store.status === "unreadable") {
@@ -140,8 +138,6 @@ export const confirmDelete = (id: string): Promise<Confirmation> =>
     };
   });
 
-/** The notes offered in the @ menu of AI Chat. */
 export const searchMentions = async (query: string): Promise<MentionItem[]> => assistant.mentionItems(current(), query);
 
-/** What the AI reads for a note that was mentioned. */
 export const readMentionedNote = async (uri: string): Promise<string> => assistant.readMention(current(), uri);

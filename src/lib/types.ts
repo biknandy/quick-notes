@@ -28,7 +28,7 @@ export interface SyncRecord {
   file: string;
   /** Hash of the file's bytes. */
   fileHash: string;
-  /** Hash of what the file says once parsed (title, body, tags), so reformatting is not an edit. */
+  /** Hash of what the file says once parsed (body, tags), so reformatting is not an edit. */
   fileSem: string;
   /** Hash of the note's title, body, tags and icon. */
   noteHash: string;

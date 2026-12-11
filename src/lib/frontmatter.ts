@@ -85,10 +85,7 @@ const renderBody = (note: MarkdownNoteInput): string => {
   return `${heading}${body}${trailingNewline}`;
 };
 
-/**
- * Renders a note as a markdown file with YAML frontmatter (title, date, tags)
- * followed by an H1 title, compatible with GitHub Pages / Jekyll and Obsidian.
- */
+/** A note as a Markdown file: YAML frontmatter, then an H1 title. Works with GitHub Pages / Jekyll and Obsidian. */
 export const serializeNoteToMarkdown = (note: MarkdownNoteInput): string => {
   const lines = ["---", titleLine(note), dateLine(note)];
   if (note.icon) {
@@ -101,10 +98,7 @@ export const serializeNoteToMarkdown = (note: MarkdownNoteInput): string => {
   return `${lines.join("\n")}\n${renderBody(note)}`;
 };
 
-/**
- * Extracts YAML frontmatter (title, date, tags) from a markdown file and
- * strips it, along with the generated H1 title, from the note body.
- */
+/** Reads a Markdown file's YAML frontmatter and strips it, along with the generated H1 title, from the body. */
 export const parseMarkdownNote = (fileContent: string): ParsedMarkdownNote => {
   // Some Windows editors put a byte order mark in front, which would hide the frontmatter
   const content = stripBom(fileContent);
@@ -195,9 +189,8 @@ const sameSecond = (a: Date, b: Date): boolean => Math.floor(a.getTime() / 1000)
 
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((item, i) => item === b[i]);
 
-// The lines for one known key: the file's own lines when they already say what the note
-// says, otherwise the same line `serializeNoteToMarkdown` writes; nothing when the note
-// has no value for the key
+// The lines for one known key: the file's own when they already say what the note says, otherwise
+// the line `serializeNoteToMarkdown` writes, and none when the note has no value for the key
 const knownLines = (key: KnownKey, note: MarkdownNoteInput, existing?: Entry): string[] => {
   const single = existing?.lines.length === 1;
   switch (key) {
@@ -224,8 +217,7 @@ const knownLines = (key: KnownKey, note: MarkdownNoteInput, existing?: Entry): s
  * Renders a note for a file that already exists. Frontmatter lines Quick Notes does not
  * manage (`aliases`, `layout`, comments…) stay where they are, and a managed line is left
  * untouched when it already matches the note. The title heading and body always come from
- * the note. For a file written by Quick Notes this gives exactly what
- * `serializeNoteToMarkdown` gives.
+ * the note. For a file Quick Notes wrote, this gives exactly what `serializeNoteToMarkdown` gives.
  */
 export const renderNoteFile = (note: MarkdownNoteInput, existingContent?: string): string => {
   const match = existingContent === undefined ? null : stripBom(existingContent).match(FRONTMATTER);

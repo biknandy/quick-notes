@@ -24,7 +24,6 @@ export type { DeletedNote } from "../lib/sync-plan";
 
 export interface FolderEnv {
   paths: StorePaths;
-  /** The folder notes are saved to as Markdown files. */
   folder: string;
   /** Moves files to the Trash; rejects when it cannot. Files are never removed any other way. */
   trash: (filePaths: string[]) => Promise<void>;
@@ -231,9 +230,8 @@ interface Pass {
   overtaken: boolean;
 }
 
-// One pass: look, decide, then carry it out. The decision is only acted on if the notes
-// and the sync state are still what it was based on, and every file is checked again
-// right before it is changed.
+// One pass: look, decide, carry out. The decision is only acted on if the notes and the sync state
+// are still what it was based on, and every file is checked again right before it is changed.
 const runOnce = async (env: FolderEnv, options: RunOptions): Promise<Pass> => {
   const report = emptyReport();
   const platform = env.platform ?? process.platform;
@@ -584,8 +582,7 @@ const run = async (env: FolderEnv, options: RunOptions): Promise<FolderReport> =
 export const syncFolder = (env: FolderEnv): Promise<FolderReport> => run(env, { mode: "sync" });
 
 /**
- * Writes what was just saved or deleted in Raycast to the folder. Only the files of those
- * notes are looked at.
+ * Writes what was just saved or deleted in Raycast to the folder. Only the files of those notes are looked at.
  *
  * @param changes.saved the notes that were saved, each with the version from before (undefined for a new note)
  * @param changes.deleted what `forgetNotes` returned for the notes that were deleted
@@ -646,7 +643,6 @@ export const forgetNotes = (draft: Draft, folder: string | undefined, notes: Not
   });
 };
 
-/** Where a note's Markdown file is, if it has one in the folder. */
 export const findNoteFile = (
   paths: StorePaths,
   folder: string,

@@ -8,7 +8,6 @@ import { copyNote, openNoteExternally } from "../services/notes";
 import { getTintColor } from "../utils/utils";
 import CreateEditNoteForm from "./createEditNoteForm";
 
-/** A note on a screen of its own, with room for all of its text. */
 export default function NoteDetail({ note }: { note: Note }) {
   const { notes, tags } = useStore();
   // The note as it is now: it can be edited from here, and by a sync or Raycast AI meanwhile

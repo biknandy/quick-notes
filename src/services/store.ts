@@ -1,6 +1,5 @@
-// The notes and tags as the commands see them: what is on disk right now, a way to hear
-// about changes (other commands, the background sync and Raycast AI write the same files),
-// and the one way to change them.
+// The notes and tags as the commands see them: what is on disk right now, the one way to change
+// them, and a way to hear when another command, the background sync or Raycast AI changes them.
 import fs from "node:fs";
 import { createSession } from "../storage/session";
 import { readStore } from "../storage/store";
@@ -81,10 +80,7 @@ export const subscribe = (listener: () => void): (() => void) => {
 
 const session = createSession({ workspace, onChange: refreshStore });
 
-/**
- * Applies a change to the notes and tags and saves it. Throws when it cannot be saved.
- * The Markdown files follow; see `Change.folder`.
- */
+/** Saves a change to the notes and tags, or throws. The Markdown files follow: see `Change.folder`. */
 export const change = session.change;
 
 /** Writes every note whose Markdown file is missing or behind. */

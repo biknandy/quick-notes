@@ -225,21 +225,17 @@ export const widgetNotes = (notes: Note[], show: Show, limit = WIDGET_NOTES): No
   return [...pinned, ...recent.filter((note) => !note.pinned)].slice(0, limit);
 };
 
-/** One note on the widget. */
 export interface WidgetItem {
-  /** The note's id. */
   id: string;
-  /** The line that stands out: the note's title in a list, its first lines on a card. */
+  /** The line that stands out: the note's title in a list, its first lines on a card, or its title if it has none. */
   title: string;
   /** The quieter text above it on a card: the note's title, when the first lines stand out. */
   subtitle?: string;
-  /** The name of the note's icon. */
   icon: string;
   /** The color name of the note's first tag that is in the tag list, to tint the icon with. */
   color?: string;
   /** What hovering the icon tells: the note's tags and when it was last updated. */
   tooltip: string;
-  /** What is marked next to the note, if anything. */
   marker?: "pinned" | "draft";
   /** The note's text in full, for copying. */
   body: string;
@@ -251,9 +247,8 @@ export type CardAction = "view" | "create";
 export interface WidgetCard {
   items: WidgetItem[];
   /**
-   * What the card says when it has no notes to show. Raycast sets the subtitle below the
-   * title and makes it the line that stands out, so it says what to do, in few enough
-   * words for the narrowest card.
+   * What the card says when it has no notes to show. Raycast makes the subtitle, below the
+   * title, the line that stands out, so it says what to do, in few words for the narrowest card.
    */
   empty: { title: string; subtitle: string };
   /** The card's own actions, the one Enter runs first. */
@@ -271,9 +266,6 @@ const UNTITLED = "Untitled note";
 /**
  * What a widget shows for these notes and tags. `show` is its Notes to Show preference as
  * Raycast hands it over; a value that is missing or unknown counts as the first choice.
- *
- * In a list, a note is one line with its icon and title. On a card, its first lines stand
- * out below its icon and title; a note without text shows its title there.
  */
 export const widgetCard = (
   store: { status: "ok" | "unreadable"; notes: Note[]; tags: Tag[] },

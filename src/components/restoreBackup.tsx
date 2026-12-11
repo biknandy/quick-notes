@@ -8,7 +8,6 @@ import { plural } from "../services/feedback";
 import { backupKind, backups, restoreOverNotes } from "../services/recovery";
 import { getTintColor } from "../utils/utils";
 
-/** The copies Quick Notes keeps of the notes, to go back to one of them. */
 export default function RestoreBackup() {
   const { pop } = useNavigation();
   // A change to the notes can add a backup, so the list follows the notes

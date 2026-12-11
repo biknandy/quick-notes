@@ -436,7 +436,6 @@ export const transact = <T>(paths: StorePaths, fn: (draft: Draft) => T, options:
 export interface BackupInfo {
   /** Folder name under `backups`. */
   name: string;
-  /** When the copy was taken. */
   takenAt: Date;
   noteCount: number;
   /** What the copy was taken for: "pre-upgrade", or the label a caller gave it. Left out for the daily copy. */

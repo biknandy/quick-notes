@@ -16,7 +16,6 @@ export const countWords = (markdownString: string): number => {
 // Counting words means rendering the note's Markdown, so it is done once per version of a note
 const counted = new WeakMap<object, number>();
 
-/** `countWords` of a note's text, remembered for as long as that version of the note is around. */
 export const wordCountOf = (note: { body: string }): number => {
   let count = counted.get(note);
   if (count === undefined) {

@@ -1,6 +1,5 @@
 // Every change the commands make to notes and tags, as plain functions over the data a
-// transaction hands out. They decide what changes; saving is the caller's job. No Raycast
-// and no file system in here.
+// transaction hands out. Saving is the caller's job. No Raycast and no file system in here.
 import { parseMarkdownNote } from "./frontmatter";
 import { fitUniqueTitle, getH1Title, makeUniqueTitle } from "./titles";
 import type { Note, Tag } from "./types";
@@ -21,7 +20,6 @@ export interface NoteValues {
 export const DEFAULT_ICON = "Document";
 export const MAX_TITLE_LENGTH = 100;
 
-/** A note as the form shows it. */
 export const valuesOf = (note: Note): NoteValues => ({
   title: note.title,
   icon: note.icon ?? DEFAULT_ICON,
@@ -98,9 +96,8 @@ export interface FormState {
   /** The note the form is about, holding what the form started from. Left out for a form that makes a new note. */
   original?: Note;
   /**
-   * What the form held when it was opened, and from its first save on what it held when it
-   * was last saved. None of that needs keeping when the form is closed: only what was
-   * changed after it does.
+   * What the form held when it was opened or, once it has saved, when it was last saved.
+   * None of that needs keeping when the form is closed: only what was changed after it does.
    */
   settled: NoteValues[];
 }
@@ -134,7 +131,6 @@ export const afterSave = (form: FormState, note: Note, held: NoteValues[]): Form
   };
 };
 
-/** Saves the note form: a new note, or the changes to an existing one. */
 export const saveForm = (data: Collection, save: FormSave): FormSaveResult => {
   const { values, now } = save;
   const stored = save.original && data.notes.find((note) => note.id === save.original?.id);
@@ -186,10 +182,9 @@ const worthKeeping = (values: NoteValues, before: NoteValues): boolean =>
   (values.body !== "" && values.body !== before.body) || values.title !== before.title || values.icon !== before.icon;
 
 /**
- * Keeps what is in a note form that was closed without being saved. A form for a new note
- * is kept when it has a title, a form for an existing note when its title, text or icon was
- * changed; and in either, only what was changed since the form was opened or last saved.
- * Returns the note that was written, if any.
+ * Keeps what is in a note form closed without saving. A form for a new note is kept when it has a
+ * title, a form for an existing note when its title, text or icon was changed; and in either, only
+ * what was changed since the form was opened or last saved. Returns the note written, if any.
  */
 export const autosaveForm = (data: Collection, save: FormAutosave): Note | undefined => {
   const { values, now } = save;
@@ -240,7 +235,6 @@ export const autosaveForm = (data: Collection, save: FormAutosave): Note | undef
 
 const find = (data: Collection, id: string): Note | undefined => data.notes.find((note) => note.id === id);
 
-/** Adds the tag to the note, or removes it if the note has it. */
 export const toggleTag = (data: Collection, id: string, tag: string): Note | undefined => {
   const note = find(data, id);
   if (note) {
@@ -262,7 +256,6 @@ export const setSummary = (data: Collection, id: string, summary?: string): Note
   return note;
 };
 
-/** Pins the note to the top of the list, or takes the pin off again. */
 export const togglePinned = (data: Collection, id: string): Note | undefined => {
   const note = find(data, id);
   if (note) {
@@ -276,7 +269,6 @@ export const togglePinned = (data: Collection, id: string): Note | undefined => 
   return note;
 };
 
-/** Adds a copy of the note under a title that is still free, and returns the copy. */
 export const duplicateNote = (
   data: Collection,
   id: string,
@@ -304,7 +296,6 @@ export const duplicateNote = (
 
 export type Rename = "renamed" | "same" | "taken" | "gone";
 
-/** Gives the note another title, unless another note has it. */
 export const renameNote = (data: Collection, id: string, title: string, now: Date): Rename => {
   const note = find(data, id);
   if (!note) {
@@ -330,7 +321,6 @@ export const toggleTagWithList = (data: Collection, id: string, tag: string, col
   return note;
 };
 
-/** Removes the notes with these ids and returns them. */
 export const deleteNotes = (data: Collection, ids: string[]): Note[] => {
   const gone = data.notes.filter((note) => ids.includes(note.id));
   if (gone.length > 0) {
@@ -397,11 +387,9 @@ export interface MarkdownFile {
   /** The file's name without its extension. */
   name: string;
   content: string;
-  /** When the file was created, if the file system knows. */
   createdAt?: Date;
 }
 
-/** Turns Markdown files into notes, as the Import Notes command does. Returns the new notes. */
 export const importMarkdownFiles = (
   data: Collection,
   files: MarkdownFile[],

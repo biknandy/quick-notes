@@ -40,8 +40,7 @@ const sortIcons: Record<Sort, Icon> = {
   tags: Icon.Tag,
 };
 
-// The link to View Notes is the same for every note. It is worked out once, since that
-// means reading the extension's manifest.
+// The same link to View Notes serves every note; it is worked out once, since that means reading the manifest
 let viewNotesLink: string | undefined;
 const linkTo = (note: Note): string => {
   if (viewNotesLink === undefined) {
@@ -80,10 +79,7 @@ const restoreAction = (
   />
 );
 
-/**
- * The actions of View Notes. Without a note (an empty list) a note can be made, and notes
- * can be brought in from the folder or from a backup.
- */
+/** The actions of View Notes. An empty list has no note: make one, sync with the folder, or restore a backup. */
 const Actions = ({ note, tags, sort, onSort, onToggleInfo }: { note?: Note } & ViewControls) => {
   if (!note) {
     return (

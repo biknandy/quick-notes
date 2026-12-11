@@ -213,17 +213,3 @@ export const syncScenarios: { name: string; notes: LegacyNote[]; files: Record<s
     files: {},
   },
 ];
-
-/** Markdown bodies for the word count shown in the info panel. */
-export const wordCountInputs: string[] = [
-  "",
-  "one",
-  "two words",
-  "# Heading\n\nSome **bold** and _italic_ text.",
-  "- item one\n- item two\n- item three",
-  "a\n\n\nb   c\td",
-  "[link text](https://example.com) and `code`",
-  "> quoted line\n\n```\ncode block here\n```",
-  "<b>html</b> inside",
-  "日本語 のメモ",
-];

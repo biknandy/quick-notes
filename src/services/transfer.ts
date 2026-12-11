@@ -13,7 +13,6 @@ import { autoSaveFolder, folderEnv } from "./config";
 import { plural, showFailure } from "./feedback";
 import { catchUp, change, refreshStore } from "./store";
 
-/** Turns the chosen Markdown files into notes. */
 export const importNotes = async (files: string[]): Promise<void> => {
   const markdownFiles = files.filter((file) => file.toLowerCase().endsWith(".md"));
   if (markdownFiles.length === 0) {
@@ -92,7 +91,6 @@ const sameFolder = (a: string, b: string): boolean => {
   return first === second || (process.platform !== "linux" && first.toLowerCase() === second.toLowerCase());
 };
 
-/** Writes every note to `folder` as a Markdown file, once. */
 export const exportNotes = async (folder: string | undefined): Promise<void> => {
   if (refreshStore().notes.length === 0) {
     await showToast({

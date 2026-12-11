@@ -109,7 +109,6 @@ export default function NotesList({
     return () => clearTimeout(timer);
   }, [selecting]);
 
-  // What is listed follows from the notes, the search, the tag and the sort order
   const sections = useMemo(() => {
     const listed = new Set<string>();
     return groupNotes(sortNotes(filterNotes(notes, searchText, searchTag), sort), tags, sort).map((section) => ({

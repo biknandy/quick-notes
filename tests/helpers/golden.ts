@@ -14,7 +14,6 @@ export interface Golden {
     staleFiles: string[];
     folderAfter: Record<string, string>;
   }[];
-  wordCounts: number[];
 }
 
 export const golden: Golden = JSON.parse(

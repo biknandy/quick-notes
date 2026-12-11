@@ -1,6 +1,5 @@
-// What both widgets draw: pinned and recent notes at the top of Root Search, as a list or as
-// cards. A widget only reads; what it shows is worked out in `lib/widget.ts`, and notes are
-// changed in the commands it opens.
+// What both widgets draw: pinned and recent notes in Root Search, as a list or cards. A widget only
+// reads; what it shows comes from `lib/widget.ts`, and notes change in the commands it opens.
 import { Action, ActionPanel, Color, getPreferenceValues, Icon, launchCommand, LaunchType, Widget } from "@raycast/api";
 import type { ReactNode } from "react";
 import { useStore } from "../hooks/useStore";

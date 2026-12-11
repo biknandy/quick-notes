@@ -13,7 +13,6 @@ const MAX_SUGGESTED_TAG_LENGTH = 40;
 const textOf = (note: Note): string =>
   note.body.length > MAX_TEXT_LENGTH ? `${sliceWhole(note.body, 0, MAX_TEXT_LENGTH)}\n…` : note.body;
 
-/** True when there is nothing in the note the AI could go by. */
 export const nothingToGoBy = (note: Note): boolean => note.body.trim() === "";
 
 const sameText = (a: string, b: string): boolean => a.toLocaleLowerCase() === b.toLocaleLowerCase();

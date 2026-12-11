@@ -1,6 +1,5 @@
 import { showToast, Toast } from "@raycast/api";
 
-/** Says that something did not work, with the reason. */
 export const showFailure = async (title: string, error: unknown): Promise<void> => {
   console.error(`${title}:`, error);
   await showToast({

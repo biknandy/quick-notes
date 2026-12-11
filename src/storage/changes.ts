@@ -15,7 +15,6 @@ export interface Workspace {
 }
 
 export interface Committed<T> {
-  /** What the change returned. */
   result: T;
   /** Notes whose file is out of date now, each with the version from before (undefined for a new note). */
   saved: Map<string, Note | undefined>;
@@ -66,7 +65,6 @@ export const commit = <T>(
     options,
   );
 
-/** Whether a change touched anything the folder has to hear about. */
 export const affectsFolder = (committed: Pick<Committed<unknown>, "saved" | "deleted">): boolean =>
   committed.saved.size > 0 || committed.deleted.length > 0;
 

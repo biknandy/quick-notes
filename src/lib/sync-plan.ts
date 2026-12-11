@@ -26,10 +26,7 @@ export interface DeletedNote {
 }
 
 export interface PlanInput {
-  /**
-   * "sync" reconciles both ways. "export" only writes what Raycast has to the folder; a file
-   * with changes of its own is left for the next sync.
-   */
+  /** "sync" reconciles both ways. "export" only writes to the folder: a file changed there waits for a sync. */
   mode: "sync" | "export";
   notes: Note[];
   /** Every Markdown file in the folder. */
@@ -37,7 +34,6 @@ export interface PlanInput {
   state: SyncState;
   /** Notes the user saved in Raycast just now, with the version from before (undefined: newly created). */
   saved?: Map<string, Note | undefined>;
-  /** Notes the user deleted in Raycast just now. */
   deleted?: DeletedNote[];
   /** Decide only for these notes; the others are still taken into account for names. */
   only?: Set<string>;
@@ -330,7 +326,6 @@ export const planSync = (input: PlanInput): SyncPlan => {
     });
   };
 
-  // Plans taking what the file says into the note
   const planPull = (note: Note, file: FileView, conflict: boolean, stale: boolean) => {
     const tags = fileTags(file.parsed);
     // Only what the file says differently is taken, so an edit to the tags does not

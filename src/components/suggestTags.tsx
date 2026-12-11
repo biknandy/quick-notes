@@ -18,7 +18,6 @@ export default function SuggestTags({ note }: { note: Note }) {
   } = usePromise(suggestTags, [note.id], {
     onError: (failure) => showFailure("No Tags Suggested", failure),
   });
-  // Why the list is empty: still asking, the asking failed, or the AI had nothing to add
   const emptyBecause = isLoading
     ? current.title
     : error

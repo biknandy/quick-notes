@@ -19,10 +19,7 @@ export const makeUniqueTitle = (base: string, taken: Set<string>): string => {
   return `${base} (${i})`;
 };
 
-/**
- * Like `makeUniqueTitle`, but never longer than `maxLength`: where the number would not fit,
- * the title is shortened to make room for it.
- */
+/** Like `makeUniqueTitle`, but never longer than `maxLength`: the title is cut to make room for the number. */
 export const fitUniqueTitle = (title: string, taken: Set<string>, maxLength: number): string => {
   const unique = makeUniqueTitle(title, taken);
   if (unique.length <= maxLength) {

@@ -51,9 +51,7 @@ export default function CreateEditNoteForm({
     () => (note ? valuesOf(note) : { title: title ?? "", icon: DEFAULT_ICON, body: body ?? "", tags: [] }),
     [],
   );
-  // Saving and closing: what closing has to keep depends on what was saved before
   const [form] = useState(() => openNoteForm(note, initial));
-  // What the form holds, for when it is saved and for when it is closed
   const held = useRef({ values: initial, isDraft });
   // Save Note closes the form once. Pressed twice, it must not close the screen below as well.
   const closed = useRef(false);

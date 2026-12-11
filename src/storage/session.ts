@@ -7,12 +7,11 @@ import type { FolderReport } from "./folder";
 import type { Draft, TransactOptions } from "./store";
 
 export interface Change<T> {
-  /** What the change returned. The change is saved by the time this is handed back. */
+  /** The change is saved by the time this is handed back. */
   result: T;
   /**
-   * Settles once the files the change touched are written or in the Trash. Gives a sentence
-   * for the user when the folder could not follow (the change is saved either way) and
-   * never rejects.
+   * Settles once the files the change touched are written or in the Trash. Never rejects: it
+   * gives a sentence for the user when the folder could not follow (the change is saved either way).
    */
   folder: Promise<string | undefined>;
 }

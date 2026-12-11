@@ -6,7 +6,6 @@ import { storePaths } from "../storage/store";
 import type { StorePaths } from "../storage/store";
 import { getRandomColor } from "../utils/utils";
 
-/** The data files in the extension's support folder. */
 export const dataPaths = (): StorePaths => storePaths(environment.supportPath);
 
 /** The Auto Save Location from the preferences, if one is set. */
@@ -22,7 +21,6 @@ export const folderEnv = (folder: string): FolderEnv => ({
   tagColor: () => getRandomColor().name,
 });
 
-/** The data files together with the Auto Save folder, when one is set. */
 export const workspace = (): Workspace => {
   const folder = autoSaveFolder();
   return { paths: dataPaths(), folder: folder ? folderEnv(folder) : undefined };
