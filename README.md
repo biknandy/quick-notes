@@ -165,7 +165,7 @@ Quick Notes remembers what a note and its file said when they last agreed, and o
 Quick Notes keeps copies of your notes and tags in a `backups` folder next to its data:
 
 - one for every day on which something changed, taken before the first change of the day (the last 7 are kept)
-- one before `Delete All Notes` and one before a backup is restored (the last 5 are kept)
+- one before `Delete All Notes` and one before a backup is restored (each is kept for at least a week, then the last 5)
 - one from before this version first changed notes written by an older version (kept for 60 days)
 
 To go back to one, open the Action Panel in `View Notes` and choose `Restore Backup…`. What you have at that moment is backed up first, so a restore can be undone the same way. `Show Data Folder` in that list opens the folder with the files.
