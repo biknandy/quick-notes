@@ -608,6 +608,37 @@ describe("syncing", () => {
     await expectSettled(t);
   });
 
+  test("...also when its note is saved in Raycast", async () => {
+    const t = newFolder();
+    store(t, [simple("Alpha", "one"), simple("Beta", "two")]);
+    await syncFolder(t.env);
+    // The note's own file, saved as UTF-16 by another editor
+    const edited = read(t, "Alpha.md").replace("one", "written in the other editor");
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(edited, "utf16le")]);
+    fs.writeFileSync(path.join(t.folder, "Alpha.md"), utf16);
+    const beta = read(t, "Beta.md");
+
+    const result = await edit(t, "id-Alpha", { body: "edited in Raycast" });
+    const later = await exportPending(t.env);
+
+    assert.deepEqual(result.problems, ['"Alpha.md" is not UTF-8 text, so it was left as it is']);
+    assert.equal(result.written, 0);
+    assert.equal(later.written, 0);
+    assert.ok(fs.readFileSync(path.join(t.folder, "Alpha.md")).equals(utf16));
+    assert.deepEqual(names(t), ["Alpha.md", "Beta.md"]);
+    assert.equal(read(t, "Beta.md"), beta);
+    assert.deepEqual(t.trashed, []);
+    assert.equal(byTitle(t, "Alpha").body, "edited in Raycast");
+
+    // Saved as UTF-8 again, it is a file with changes of its own: the sync takes its text and
+    // keeps what was written in Raycast in the Trash
+    fs.writeFileSync(path.join(t.folder, "Alpha.md"), edited);
+    const synced = await syncFolder(t.env);
+    assert.deepEqual(synced.problems, []);
+    assert.equal(byTitle(t, "Alpha").body, "written in the other editor");
+    assert.ok(trashedContent(t, 0).includes("edited in Raycast"));
+  });
+
   test("two notes whose titles give the same file name each have a file", async () => {
     const t = newFolder();
     store(t, [
@@ -997,6 +1028,36 @@ describe("saving in Raycast", () => {
     assert.deepEqual(await syncFolder(t.env), report({ removed: 1, noteCount: 1 }));
     assert.deepEqual(names(t), ["Beta.md"]);
     await expectSettled(t);
+  });
+
+  test("a file put under a freed name while others go to the Trash is not thrown away with them", async () => {
+    const t = newFolder({
+      trash: async (filePaths) => {
+        for (const filePath of filePaths) {
+          const name = path.basename(filePath);
+          fs.renameSync(filePath, path.join(t.trashDir, `${String(t.trashed.length).padStart(3, "0")} ${name}`));
+          t.trashed.push(name);
+        }
+        if (filePaths.length > 1) {
+          // Another command writes a file of its own while this call is still under way
+          fs.writeFileSync(path.join(t.folder, "Alpha.md"), "written by someone else\n");
+        }
+      },
+    });
+    store(t, [simple("Alpha", "one"), simple("Beta", "two"), simple("Gamma", "three")]);
+    await syncFolder(t.env);
+
+    const result = await remove(t, ["id-Alpha", "id-Beta"]);
+
+    assert.deepEqual(result.problems, []);
+    assert.deepEqual(t.trashed, ["Alpha.md", "Beta.md"]);
+    assert.deepEqual(names(t), ["Alpha.md", "Gamma.md"]);
+    assert.equal(read(t, "Alpha.md"), "written by someone else\n");
+    // It is an ordinary file, so the next sync brings it in as a note of its own
+    const next = await syncFolder(t.env);
+    assert.equal(next.imported, 1);
+    assert.equal(byTitle(t, "Alpha").body, "written by someone else");
+    assert.deepEqual(t.trashed, ["Alpha.md", "Beta.md"]);
   });
 
   test("deleting every note moves all the files in one go", async () => {

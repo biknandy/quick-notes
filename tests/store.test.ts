@@ -514,6 +514,52 @@ describe("backups", () => {
     );
   });
 
+  test("restoring again and again keeps the notes that were there before the first restore", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    for (let minute = 0; minute < 8; minute++) {
+      restoreBackup(paths, "2026-12-07", new Date(2026, 11, 9, 8, minute, 0));
+    }
+    assert.deepEqual(
+      readStore(paths).notes.map((n) => n.id),
+      ["a"],
+    );
+    // Note "b" is in no other backup, and going back to it is what this copy is for
+    const first = JSON.parse(
+      fs.readFileSync(path.join(paths.backups, "2026-12-09T08-00-00-before-restore", "quick-notes.json"), "utf8"),
+    ) as Note[];
+    assert.deepEqual(
+      first.map((n) => n.id),
+      ["a", "b"],
+    );
+    assert.equal(listBackups(paths).filter((backup) => backup.label === "before-restore").length, 8);
+  });
+
+  test("copies of what was replaced are thinned out to the latest five once they are a week old", () => {
+    const paths = newStore(JSON.stringify([note("a")]));
+    transact(paths, (draft) => void draft.notes.push(note("b")), { now: day(7) });
+    for (let minute = 0; minute < 8; minute++) {
+      restoreBackup(paths, "2026-12-07", new Date(2026, 11, 9, 8, minute, 0));
+    }
+    // Six days on they are all still there; the next restore, after a week, thins them out
+    restoreBackup(paths, "2026-12-07", new Date(2026, 11, 15, 8, 0, 0));
+    assert.equal(listBackups(paths).filter((backup) => backup.label === "before-restore").length, 9);
+    restoreBackup(paths, "2026-12-07", new Date(2026, 11, 20, 8, 0, 0));
+    assert.deepEqual(
+      listBackups(paths)
+        .map((backup) => backup.name)
+        .sort(),
+      [
+        "2026-12-07",
+        "2026-12-09T08-05-00-before-restore",
+        "2026-12-09T08-06-00-before-restore",
+        "2026-12-09T08-07-00-before-restore",
+        "2026-12-15T08-00-00-before-restore",
+        "2026-12-20T08-00-00-before-restore",
+      ],
+    );
+  });
+
   test("a backup says what it was taken for", () => {
     const paths = newStore(legacyJson);
     transact(paths, (draft) => void draft.notes.push(note("a")), { now: day(7) });
